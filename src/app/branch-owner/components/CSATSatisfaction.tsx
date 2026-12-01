@@ -26,7 +26,7 @@ export interface RatingRow extends FeedbackResolutionFields {
   stars: number;
   comment: string | null;
   submitted_at: string;
-  resolution_status: 'Open' | 'Resolved';
+  resolution_status: 'New' | 'Reviewed' | 'Open' | 'Resolved';
   resolved_at: string | null;
   customer_name: string | null;
   customer_id: string;
@@ -297,7 +297,7 @@ export function CSATSatisfaction() {
                     </td>
                     <td className="py-3 px-2">
                       <span className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                        i.resolution_status === 'Resolved'
+                        i.resolution_status === 'Resolved' || i.resolution_status === 'Reviewed'
                           ? 'bg-green-100 text-green-700'
                           : 'bg-amber-100 text-amber-700'
                       }`}>

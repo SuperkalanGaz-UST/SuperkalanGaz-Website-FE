@@ -12,7 +12,7 @@ export function FeedbackResolutionDetails({ resolution }: { resolution: Feedback
     <dl className="space-y-2 whitespace-pre-wrap break-words">
       {resolution.resolution_note && (
         <div>
-          <dt className="font-medium">{INTERNAL_RESOLUTION_LABEL}</dt>
+          <dt className="sr-only">{INTERNAL_RESOLUTION_LABEL}</dt>
           <dd>{resolution.resolution_note}</dd>
         </div>
       )}

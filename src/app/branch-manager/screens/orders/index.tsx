@@ -1617,7 +1617,10 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
                                                                         onValueChange={setSelectedRiderId}
                                                                     >
                                                                         <SelectTrigger aria-label="Delivery Rider" style={{ height: '2.25rem', borderRadius: '0.375rem', borderColor: 'rgba(0,0,0,0.15)', color: selectedRiderId ? 'inherit' : '#64748b' }}>
-                                                                            <SelectValue placeholder="Select Delivery Rider…">{availableRiders.find(r => r.id === selectedRiderId)?.name}</SelectValue>
+                                                                            <SelectValue placeholder="Select Delivery Rider…">
+                                                                                {/* Keep the custom label mounted so Radix never portals item text into it. */}
+                                                                                <span>{availableRiders.find(r => r.id === selectedRiderId)?.name}</span>
+                                                                            </SelectValue>
                                                                         </SelectTrigger>
                                                                         <SelectContent>
                                                                             {availableRiders.map(r => (
