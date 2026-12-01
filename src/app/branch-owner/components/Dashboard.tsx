@@ -1,7 +1,11 @@
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Header } from './Header';
 import { KPICard } from './KPICard';
 import { ShoppingCart, Truck, Star, Gift } from 'lucide-react';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
+import { fetchJson } from '../../lib/api';
+import { useBranch } from '../contexts/BranchContext';
 import { useBranchData } from '../hooks/useBranchData';
 import {
   AreaChart, Area,
@@ -10,10 +14,12 @@ import {
 
 const EARNINGS_PERIODS = [
   { value: 'today', label: 'Today' },
-  { value: 'week', label: 'This Week' },
-  { value: 'month', label: 'This Month' },
-] as const;
-type EarningsPeriod = (typeof EARNINGS_PERIODS)[number]['value'];
+  { value: 'past-7-days', label: 'Past 7 Days' },
+  { value: 'past-30-days', label: 'Past 30 Days' },
+  { value: 'past-6-months', label: 'Past 6 Months' },
+  { value: 'past-year', label: 'Past Year' },
+  { value: 'all-time', label: 'All Time' },
+];
 
 const pesoTooltip = (v: number | string) => [`₱${Number(v).toLocaleString()}`, 'Earnings'];
 
@@ -24,22 +30,24 @@ const axisProps = {
   stroke: '#9ca3af',
 };
 
-const EARNINGS_X_KEYS: Record<EarningsPeriod, string> = {
-  today: 'hour',
-  week: 'day',
-  month: 'week',
-};
-
 export function Dashboard() {
   const branchData = useBranchData();
-  const [earningsPeriod, setEarningsPeriod] = useState<EarningsPeriod>('today');
-  const earningsByPeriod: Record<EarningsPeriod, { earnings: number }[]> = {
-    today: branchData.earningsToday,
-    week: branchData.earningsThisWeek,
-    month: branchData.earningsThisMonth,
-  };
-  const earningsData = earningsByPeriod[earningsPeriod];
-  const earningsXKey = EARNINGS_X_KEYS[earningsPeriod];
+  const { selectedBranchId } = useBranch();
+  const [earningsPeriod, setEarningsPeriod] = useState('today');
+  const earnings = useQuery({
+    queryKey: ['owner-earnings', selectedBranchId, earningsPeriod],
+    queryFn: ({ signal }) => {
+      const query = new URLSearchParams({ branchId: selectedBranchId!, period: earningsPeriod });
+      return fetchJson<{ earnings: { label: string; earnings: number }[] }>(
+        `/service-requests/reports/branch-owner-earnings?${query}`,
+        { cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) },
+      );
+    },
+    enabled: !!selectedBranchId,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: 'always',
+  });
+  const earningsData = earnings.data?.earnings ?? [];
 
   return (
     <div className="flex-1 overflow-y-auto">
@@ -96,48 +104,57 @@ export function Dashboard() {
           />
         </div>
 
-        {/* Earnings — single card, Today/This Week/This Month filter swaps the chart below */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <h3 className="font-semibold text-gray-900">Earnings</h3>
-            <div className="flex rounded-lg border border-gray-200 p-0.5">
-              {EARNINGS_PERIODS.map(({ value, label }) => (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => setEarningsPeriod(value)}
-                  style={{ fontSize: '14px' }}
-                  className={`px-1.5 py-0.5 rounded-md transition-colors ${
-                    earningsPeriod === value ? 'bg-[#007BC1] text-white' : 'text-gray-600 hover:text-gray-900'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <Select value={earningsPeriod} onValueChange={setEarningsPeriod} disabled={!selectedBranchId}>
+              <SelectTrigger aria-label="Earnings date range" className="w-40 rounded-lg border-gray-200 bg-white text-gray-900">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="end">
+                {EARNINGS_PERIODS.map(({ value, label }) => (
+                  <SelectItem key={value} value={value}>{label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-          <ResponsiveContainer width="100%" height={220}>
-            <AreaChart data={earningsData} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
-              <defs>
-                <linearGradient id="earningsFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#007BC1" stopOpacity={0.25} />
-                  <stop offset="100%" stopColor="#007BC1" stopOpacity={0.02} />
-                </linearGradient>
-              </defs>
-              <XAxis dataKey={earningsXKey} {...axisProps} style={{ fontSize: '11px' }} tick={{ dy: 4 }} interval="preserveStartEnd" />
-              <YAxis {...axisProps} style={{ fontSize: '11px' }} tickFormatter={(v) => `₱${(v / 1000).toFixed(1)}k`} width={52} />
-              <Tooltip formatter={pesoTooltip} />
-              <Area
-                type="monotone"
-                dataKey="earnings"
-                stroke="#007BC1"
-                strokeWidth={2}
-                fill="url(#earningsFill)"
-                dot={false}
-                activeDot={{ r: 4 }}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
+          {!selectedBranchId || earnings.isPending || earnings.isError || !earningsData.length ? (
+            <div className="flex h-[220px] flex-wrap items-center justify-center gap-2 text-sm text-gray-600" role={earnings.isError ? 'alert' : 'status'}>
+              {!selectedBranchId ? 'Select a branch to view earnings.'
+                : earnings.isPending ? 'Loading earnings…'
+                  : earnings.isError ? (
+                    <>
+                      <span>Earnings are unavailable.</span>
+                      <button type="button" onClick={() => void earnings.refetch()} className="text-[#007BC1] underline" disabled={earnings.isFetching}>
+                        Try again
+                      </button>
+                    </>
+                  ) : 'No earnings for this date range.'}
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height={220}>
+              <AreaChart data={earningsData} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="earningsFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#007BC1" stopOpacity={0.25} />
+                    <stop offset="100%" stopColor="#007BC1" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <XAxis dataKey="label" {...axisProps} style={{ fontSize: '11px' }} tick={{ dy: 4 }} interval="preserveStartEnd" />
+                <YAxis {...axisProps} style={{ fontSize: '11px' }} tickFormatter={(v) => `₱${(v / 1000).toFixed(1)}k`} width={52} />
+                <Tooltip formatter={pesoTooltip} />
+                <Area
+                  type="monotone"
+                  dataKey="earnings"
+                  stroke="#007BC1"
+                  strokeWidth={2}
+                  fill="url(#earningsFill)"
+                  dot={earningsData.length === 1}
+                  activeDot={{ r: 4 }}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          )}
         </div>
       </div>
     </div>
