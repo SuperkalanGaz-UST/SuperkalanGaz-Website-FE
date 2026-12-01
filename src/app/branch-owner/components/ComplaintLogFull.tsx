@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Header } from './Header';
 import { Pagination } from './Pagination';
@@ -9,6 +9,21 @@ import { fetchJson } from '../../lib/api';
 import { useBranch } from '../contexts/BranchContext';
 import { RatingRow, RatingStars, formatDate } from './CSATSatisfaction';
 import { ReportFilterDropdown } from './ReportFilterDropdown';
+import { FeedbackResolutionDetails, type FeedbackResolutionFields } from '../../components/FeedbackResolutionDetails';
+
+interface IncidentRow extends FeedbackResolutionFields {
+  id: string;
+  customer_name: string | null;
+  customer_id: string | null;
+  service_request_id: string | null;
+  description: string;
+  status: 'open' | 'in_progress' | 'resolved' | 'closed';
+  resolved_at: string | null;
+}
+
+const INCIDENT_STATUS_LABEL = {
+  open: 'Open', in_progress: 'In Progress', resolved: 'Resolved', closed: 'Closed',
+};
 
 export function ComplaintLogFull({ onBack }: { onBack: () => void }) {
   const { selectedBranchId } = useBranch();
@@ -17,27 +32,36 @@ export function ComplaintLogFull({ onBack }: { onBack: () => void }) {
   const [currentPage, setCurrentPage] = useState(1);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
+  const [view, setView] = useState<'ratings' | 'incidents'>('ratings');
 
   const ITEMS_PER_PAGE = 10;
 
-  const {
-    data,
-    isLoading: loading,
-    error: queryError,
-  } = useQuery({
+  const ratings = useQuery({
     queryKey: ['csat-ratings-low', selectedBranchId],
     queryFn: () => fetchJson<{ ratings: RatingRow[] }>(`/csat/ratings?resolution=all&maxStars=3&branchId=${encodeURIComponent(selectedBranchId!)}`),
-    enabled: !!selectedBranchId,
+    enabled: !!selectedBranchId && view === 'ratings',
     staleTime: 30_000,
   });
-  const ratings = data?.ratings ?? [];
-  const error = queryError ? 'Failed to load complaints. Please refresh.' : null;
+  const incidents = useQuery({
+    queryKey: ['csat-incidents', selectedBranchId],
+    queryFn: () => fetchJson<{ incidents: IncidentRow[] }>(`/csat/incidents?status=all&branchId=${encodeURIComponent(selectedBranchId!)}`),
+    enabled: !!selectedBranchId && view === 'incidents',
+    staleTime: 30_000,
+  });
+  const activeQuery = view === 'ratings' ? ratings : incidents;
+  const loading = activeQuery.isLoading;
+  const error = activeQuery.error ? 'Failed to load complaints. Please refresh.' : null;
 
   const filteredData = useMemo(() => {
-    return ratings.filter((row) => {
+    const rows = view === 'ratings'
+      ? (ratings.data?.ratings ?? []).map((row) => ({ ...row, status: row.resolution_status }))
+      : (incidents.data?.incidents ?? []).map((row) => ({
+          ...row, status: INCIDENT_STATUS_LABEL[row.status], stars: null, comment: row.description,
+        }));
+    return rows.filter((row) => {
       const matchesStatus =
         filterStatus === 'all' ||
-        row.resolution_status.toLowerCase() === filterStatus;
+        row.status.toLowerCase() === filterStatus;
       const q = searchQuery.toLowerCase();
       const matchesSearch =
         !q ||
@@ -45,7 +69,7 @@ export function ComplaintLogFull({ onBack }: { onBack: () => void }) {
         (row.comment ?? '').toLowerCase().includes(q);
       return matchesStatus && matchesSearch;
     });
-  }, [ratings, searchQuery, filterStatus]);
+  }, [view, ratings.data, incidents.data, searchQuery, filterStatus]);
 
   const totalPages = Math.ceil(filteredData.length / ITEMS_PER_PAGE);
   const currentData = filteredData.slice(
@@ -78,6 +102,12 @@ export function ComplaintLogFull({ onBack }: { onBack: () => void }) {
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
           {/* Filters */}
           <div className="flex flex-wrap gap-3 mb-6 items-center">
+            <ReportFilterDropdown
+              label="Feedback type"
+              value={view}
+              onChange={(value) => { setView(value === 'incidents' ? 'incidents' : 'ratings'); clearFilters(); }}
+              options={[{ value: 'ratings', label: 'Low ratings' }, { value: 'incidents', label: 'Incidents' }]}
+            />
             <div className="flex-1 min-w-[180px] relative">
               <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -92,7 +122,10 @@ export function ComplaintLogFull({ onBack }: { onBack: () => void }) {
               label="Filter complaint status"
               value={filterStatus}
               onChange={(value) => { setFilterStatus(value); setCurrentPage(1); }}
-              options={[{ value: 'all', label: 'All Statuses' }, { value: 'open', label: 'Open' }, { value: 'resolved', label: 'Resolved' }]}
+              options={[
+                { value: 'all', label: 'All Statuses' }, { value: 'open', label: 'Open' }, { value: 'resolved', label: 'Resolved' },
+                ...(view === 'incidents' ? [{ value: 'in progress', label: 'In Progress' }, { value: 'closed', label: 'Closed' }] : []),
+              ]}
             />
             {hasFilters && (
               <button
@@ -103,7 +136,7 @@ export function ComplaintLogFull({ onBack }: { onBack: () => void }) {
               </button>
             )}
             <button
-              onClick={() => void queryClient.invalidateQueries({ queryKey: ['csat-ratings-low'] })}
+              onClick={() => void queryClient.invalidateQueries({ queryKey: [view === 'ratings' ? 'csat-ratings-low' : 'csat-incidents', selectedBranchId] })}
               disabled={loading}
               className="text-gray-400 hover:text-gray-600 transition-colors disabled:opacity-40 ml-auto"
               title="Refresh"
@@ -148,29 +181,31 @@ export function ComplaintLogFull({ onBack }: { onBack: () => void }) {
                   </tr>
                 )}
                 {!loading && currentData.map((i) => (
-                  <tr key={i.id} className={`border-b border-gray-100 ${i.resolution_status !== 'Resolved' ? 'bg-red-50/40' : ''}`}>
+                  <tr key={i.id} className={`border-b border-gray-100 ${i.status === 'Open' || i.status === 'In Progress' ? 'bg-red-50/40' : ''}`}>
                     <td className="py-4 px-2 whitespace-nowrap">
                       <div className="text-[13px] text-gray-900 font-medium">{i.customer_name ?? '—'}</div>
-                      <div className="text-[11px] text-gray-500 font-mono" title={i.customer_id}>{i.customer_id.split('-')[0]}</div>
+                      <div className="text-[11px] text-gray-500 font-mono" title={i.customer_id ?? undefined}>{i.customer_id?.split('-')[0]}</div>
                     </td>
                     <td className="py-4 px-2 text-[13px] text-gray-600 font-mono">
-                      {i.service_request_id.split('-')[0]}
+                      {i.service_request_id?.split('-')[0] ?? '—'}
                     </td>
-                    <td className="py-4 px-2"><RatingStars value={i.stars} /></td>
+                    <td className="py-4 px-2">{i.stars ? <RatingStars value={i.stars} /> : '—'}</td>
                     <td className="py-4 px-2 text-[13px] text-gray-600">
                       {i.comment ?? <span className="italic text-gray-400">No description</span>}
                     </td>
                     <td className="py-4 px-2">
                       <span className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                        i.resolution_status === 'Resolved'
+                        i.status === 'Resolved' || i.status === 'Closed'
                           ? 'bg-green-100 text-green-700'
                           : 'bg-amber-100 text-amber-700'
                       }`}>
-                        {i.resolution_status}
+                        {i.status}
                       </span>
                     </td>
                     <td className="py-4 px-2 text-[13px] text-gray-600">
-                       {i.resolution_note ?? <span className="italic text-gray-400">—</span>}
+                       {i.resolution_note
+                         ? <FeedbackResolutionDetails resolution={i} />
+                         : <span className="italic text-gray-400">—</span>}
                     </td>
                     <td className="py-4 px-2 text-[13px] text-gray-500 whitespace-nowrap">
                       {formatDate(i.resolved_at || '')}

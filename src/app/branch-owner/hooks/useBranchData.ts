@@ -24,9 +24,6 @@ type BranchDataShape = {
   dailyOrderVolume: { day: string; orders: number }[];
   hourlyOrderVolume: { hour: string; orders: number }[];
   csatTrendData: { month: string; score: number }[];
-  earningsToday: { hour: string; earnings: number }[];
-  earningsThisWeek: { day: string; earnings: number }[];
-  earningsThisMonth: { week: string; earnings: number }[];
 };
 
 type CsatReport = { average_stars?: number | null; total_responses?: number };
@@ -71,9 +68,6 @@ const EMPTY_BRANCH_DATA: BranchDataShape = {
   dailyOrderVolume: [],
   hourlyOrderVolume: [],
   csatTrendData: [],
-  earningsToday: [],
-  earningsThisWeek: [],
-  earningsThisMonth: [],
 };
 
 export function useBranchData(): BranchDataShape {
@@ -129,9 +123,6 @@ export function useBranchData(): BranchDataShape {
           cancelledFailedDeliveries: metrics ? String(metrics.cancelledFailedDeliveries) : '—',
           slaBreaches: metrics ? String(metrics.slaBreaches) : '—',
           loyaltyRedemptions: metrics ? String(metrics.loyaltyClaimsThisMonth) : '—',
-          earningsToday: metrics?.earningsToday ?? [],
-          earningsThisWeek: metrics?.earningsThisWeek ?? [],
-          earningsThisMonth: metrics?.earningsThisMonth ?? [],
           dailyOrderVolume: metrics?.dailyOrderVolume ?? [],
           hourlyOrderVolume: metrics?.hourlyOrderVolume ?? [],
           completionRate: metrics ? `${Number(metrics.deliveryCompletionRate ?? 0).toFixed(1)}%` : '—',

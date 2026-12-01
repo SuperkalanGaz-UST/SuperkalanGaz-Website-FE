@@ -71,7 +71,7 @@ export function BranchManagerApp() {
           }
         />
 
-        <main style={{ flex: 1, padding: '2rem', overflowY: 'auto' }}>
+        <main className="bm-content" style={{ flex: 1, overflowY: 'auto' }}>
           {activeScreen === 'overview' && <Overview onViewOrders={viewCustomerOrders} onNavigate={handleNavigate} />}
           {activeScreen === 'orders' && <Orders initialSearch={ordersCustomerSearch} />}
           {activeScreen === 'inventory' && <Inventory />}

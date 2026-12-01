@@ -1450,7 +1450,7 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
                             aria-hidden="true"
                         />
                     )}
-                    <table className={styles.table}>
+                    <table role="table" className={styles.table}>
                         <colgroup>
                             <col style={{ width: '12%' }} />
                             <col style={{ width: '12%' }} />
@@ -1463,16 +1463,16 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
                             <col style={{ width: '10%' }} />
                             <col style={{ width: '14%' }} />
                         </colgroup>
-                        <thead>
-                            <tr>
-                                <th>Status</th><th>Source</th><th>Request ID</th><th>Customer</th><th>Contact</th>
+                        <thead role="rowgroup">
+                            <tr role="row">
+                                <th scope="col">Status</th><th scope="col">Source</th><th scope="col">Request ID</th><th scope="col">Customer</th><th scope="col">Contact</th>
                                 <th className={styles.cylinderCell}>Cylinders</th>
                                 <th className={styles.spacedColumn}>Requested</th>
                                 <th className={styles.spacedColumn}>SLA</th>
                                 <th>Delivery Rider</th><th>Actions</th>
                             </tr>
                         </thead>
-                        <tbody>
+                        <tbody role="rowgroup">
                             {loading ? (
                                 <tr><td colSpan={10} className={styles.emptyState}>Loading service requests…</td></tr>
                             ) : error ? (
@@ -1497,7 +1497,8 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
 
                                     return (
                                     <React.Fragment key={req.id}>
-                                    <tr 
+                                    <tr
+                                        role="row"
                                         className={styles.clickableRow} 
                                         onClick={() => {
                                             if (expandedRowId === req.id) {
@@ -1508,7 +1509,7 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
                                             }
                                         }}
                                     >
-                                        <td>
+                                        <td role="cell" data-label="Status">
                                             <div className={styles.statusCellFlex}>
                                                 {expandedRowId === req.id ? (
                                                     <ChevronUp size={10} style={{ color: '#64748b', flexShrink: 0, minWidth: '10px', display: 'block' }} />
@@ -1525,7 +1526,7 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
                                             </div>
                                         </td>
                                         {/* order_source is a mandatory tag on every row (SRD channel-level SLA reporting) */}
-                                        <td className={styles.sourceCell}>
+                                        <td role="cell" data-label="Source" className={styles.sourceCell}>
                                             {req.order_source === 'Mobile App' ? (
                                                 <Badge variant="info" className={styles.sourceBadge}>
                                                     <Smartphone size={16} /> Mobile App
@@ -1536,17 +1537,17 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
                                                 </Badge>
                                             )}
                                         </td>
-                                        <td className={styles.requestIdCell}>
+                                        <td role="cell" data-label="Request ID" className={styles.requestIdCell}>
                                             <span className={styles.monoText}>{req.sr_code}</span>
                                         </td>
-                                        <td className={styles.customerCell}>
-                                            <span className={`${styles.primaryText} ${styles.boldText}`}>{req.customer_name}</span>
+                                        <td role="cell" data-label="Customer" className={styles.customerCell}>
+                                            <span className={`${styles.primaryText} ${styles.boldText} ${styles.truncate}`} title={req.customer_name}>{req.customer_name}</span>
                                             <span className={`${styles.monoText} ${styles.mutedText}`}>
                                                 {req.customer_code ?? 'Legacy record'}
                                             </span>
                                         </td>
-                                        <td className={styles.contactCell}>{req.customer_contact}</td>
-                                        <td className={styles.cylinderCell}>
+                                        <td role="cell" data-label="Contact" className={styles.contactCell}>{req.customer_contact}</td>
+                                        <td role="cell" data-label="Cylinders" className={styles.cylinderCell}>
                                             {serviceRequestItems(req).map(item => (
                                                 <div key={item.cylinder_size} className={styles.primaryText}>{item.quantity}× {item.cylinder_size}</div>
                                             ))}
@@ -1556,7 +1557,7 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
                                                 </div>
                                             )}
                                         </td>
-                                        <td className={styles.spacedColumn}>
+                                        <td role="cell" data-label="Requested" className={styles.spacedColumn}>
                                             <span className={styles.requestedDate}>
                                                 {(() => {
                                                     const d = formatRequestedAt(req.requested_at);
@@ -1571,13 +1572,13 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
                                                 })()}
                                             </span>
                                         </td>
-                                        <td className={`${styles.slaCell} ${styles.spacedColumn}`}>
+                                        <td role="cell" data-label="SLA" className={`${styles.slaCell} ${styles.spacedColumn}`}>
                                             <span className={`${styles.slaState} ${styles[slaState.className]}`}>
                                                 <SlaIcon size={14} strokeWidth={2} />
                                                 {slaState.label}
                                             </span>
                                         </td>
-                                        <td className={styles.riderCell}>
+                                        <td role="cell" data-label="Delivery Rider" className={styles.riderCell}>
                                             {req.rider_id ? (
                                                 (() => {
                                                     const display = rosterMap[req.rider_id] ?? req.rider_id;
@@ -1596,7 +1597,7 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
                                                 <span className={styles.mutedText}>—</span>
                                             )}
                                         </td>
-                                        <td className={styles.actionsCell} onClick={e => e.stopPropagation()}>
+                                        <td role="cell" className={styles.actionsCell} onClick={e => e.stopPropagation()}>
                                             {req.status === 'Pending' ? (
                                                 <div className={`${styles.actionButtons} ${styles.assignButtonRow}`}>
                                                     <Popover open={assigningId === req.id} onOpenChange={(open) => { if (!open) closeAssign(); }}>
@@ -1713,6 +1714,10 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
                                             <td colSpan={10} className={styles.expandedPanelCell}>
                                                 <div className={styles.expandedPanel}>
                                                     <div className={styles.timelineGrid}>
+                                                        <div className={styles.timelineItem}>
+                                                            <span className={styles.timelineLabel}>Customer</span>
+                                                            <span className={styles.timelineText}>{req.customer_name}</span>
+                                                        </div>
                                                         {req.dispatched_at && (
                                                             <div className={styles.timelineItem}>
                                                                 <span className={styles.timelineLabel}>Dispatched</span>

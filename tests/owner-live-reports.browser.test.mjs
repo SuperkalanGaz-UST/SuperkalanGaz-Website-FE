@@ -11,7 +11,9 @@ test('owner reports refresh automatically, recover independently, and roll over 
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1100 }, timezoneId: 'America/Los_Angeles' });
     const branch = { id: '11111111-1111-4111-8111-111111111111', name: 'Live Test Branch', geofence: null };
-    const user = { id: '22222222-2222-4222-8222-222222222222', email: 'live@example.invalid', app_metadata: { role: 'branch-owner', status: 'Active', branch_ids: [branch.id], branches: [branch.name] }, user_metadata: {}, aud: 'authenticated' };
+    const otherBranch = { id: '33333333-3333-4333-8333-333333333333', name: 'Second Test Branch', geofence: null };
+    const branches = [branch, otherBranch];
+    const user = { id: '22222222-2222-4222-8222-222222222222', email: 'live@example.invalid', app_metadata: { role: 'branch-owner', status: 'Active', branch_ids: branches.map(item => item.id), branches: branches.map(item => item.name) }, user_metadata: {}, aud: 'authenticated' };
     const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
     const exp = Date.parse('2030-01-01T00:00:00Z') / 1000;
     const session = { access_token: [encode({ alg: 'HS256' }), encode({ sub: user.id, exp }), 'test'].join('.'), refresh_token: 'test', token_type: 'bearer', expires_in: 3600, expires_at: exp, user };
@@ -19,14 +21,25 @@ test('owner reports refresh automatically, recover independently, and roll over 
     let count = 1;
     let failCsat = false;
     const queries = [];
+    const earningsPeriods = [];
     const proofs = [];
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
       if (url.origin === new URL(baseUrl).origin) return route.continue();
       if (url.origin === authOrigin) return route.fulfill({ json: url.pathname.endsWith('/token') ? session : user });
-      if (url.pathname === '/api/branches/assigned') return route.fulfill({ json: { branches: [branch] } });
-      if (url.pathname === '/api/service-requests/reports/branch-owner-dashboard') {
+      if (url.pathname === '/api/branches/assigned') return route.fulfill({ json: { branches } });
+      if (url.pathname === '/api/service-requests/reports/branch-owner-earnings') {
+        if (url.searchParams.get('branchId') === otherBranch.id) {
+          return route.fulfill({ json: { earnings: [{ label: 'Second branch earnings', earnings: 200 }] } });
+        }
         assert.equal(url.searchParams.get('branchId'), branch.id);
+        const period = url.searchParams.get('period');
+        earningsPeriods.push(period);
+        if (period === 'all-time') return route.fulfill({ json: { earnings: [] } });
+        return route.fulfill({ json: { earnings: [{ label: period, earnings: 100 }] } });
+      }
+      if (url.pathname === '/api/service-requests/reports/branch-owner-dashboard') {
+        assert.ok(branches.some(item => item.id === url.searchParams.get('branchId')));
         queries.push({ from: url.searchParams.get('from'), to: url.searchParams.get('to') });
         return route.fulfill({ json: { metrics: { ordersToday: count, totalOrders: url.searchParams.get('from') === '2026-11-01' ? count : 0, completedDeliveries: count, cancelledFailedDeliveries: 0, slaBreaches: 0, loyaltyClaimsThisMonth: count, deliveryCompletionRate: 100, earningsToday: [{ hour: '12:00', earnings: count * 100 }], earningsThisWeek: [], earningsThisMonth: [], dailyOrderVolume: [{ day: 'Wed 25', orders: count }], hourlyOrderVolume: [{ hour: '12:00', orders: count }] } } });
       }
@@ -43,6 +56,23 @@ test('owner reports refresh automatically, recover independently, and roll over 
     await page.clock.install({ time: new Date('2026-11-25T04:00:00Z') });
     const card = label => page.locator('div.rounded-2xl', { has: page.getByText(label, { exact: true }) }).first();
     await page.goto(`${baseUrl}/branch-owner/dashboard`);
+    await page.getByRole('button', { name: 'Select branch', exact: true }).click();
+    await page.getByRole('button', { name: branch.name, exact: true }).click();
+    await card('Orders Today').getByText('1', { exact: true }).waitFor();
+    const earningsRange = page.getByRole('combobox', { name: 'Earnings date range' });
+    assert.equal(await earningsRange.textContent(), 'Today');
+    const earningsAxis = page.locator('.recharts-xAxis');
+    await earningsAxis.getByText('today', { exact: true }).waitFor();
+    for (const [label, period] of [
+      ['Past 7 Days', 'past-7-days'], ['Past 30 Days', 'past-30-days'],
+      ['Past 6 Months', 'past-6-months'], ['Past Year', 'past-year'], ['All Time', 'all-time'],
+    ]) {
+      await earningsRange.click();
+      await page.getByRole('option', { name: label, exact: true }).click();
+      if (period === 'all-time') await page.getByText('No earnings for this date range.').waitFor();
+      else await earningsAxis.getByText(period, { exact: true }).waitFor();
+      assert.equal(earningsPeriods.at(-1), period);
+    }
     await card('Orders Today').getByText('1', { exact: true }).waitFor();
     count = 2;
     await page.clock.fastForward(30_000);
@@ -76,6 +106,13 @@ test('owner reports refresh automatically, recover independently, and roll over 
     await page.clock.fastForward(30_000);
     await rolloverRequest;
     assert.ok(queries.some(query => query.from === '2026-11-01' && query.to === '2026-11-01'));
+
+    await page.goto(`${baseUrl}/branch-owner/dashboard`);
+    await earningsAxis.getByText('today', { exact: true }).waitFor();
+    await page.getByRole('button', { name: branch.name, exact: true }).click();
+    await page.getByRole('button', { name: otherBranch.name, exact: true }).click();
+    await earningsAxis.getByText('Second branch earnings', { exact: true }).waitFor();
+    assert.equal(await earningsAxis.getByText('today', { exact: true }).count(), 0);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

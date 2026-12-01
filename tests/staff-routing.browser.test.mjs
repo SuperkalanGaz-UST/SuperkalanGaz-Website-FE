@@ -77,6 +77,94 @@ async function expectPath(page, path) {
   assert.equal(new URL(page.url()).pathname, path);
 }
 
+test('Feedback resolution previews only the customer message and keeps internal-only Incident resolution', { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const session = sessionFor('branch-manager');
+  session.user.app_metadata.branch_ids = [branches[0].id];
+  session.user.app_metadata.branches = [branches[0].name];
+  const { context } = await createContext(browser, session);
+  try {
+    await context.route(`${apiOrigin}/api/branches/assigned`, route => route.fulfill({ json: { branches: [branches[0]] } }));
+    const ratingId = '00000000-0000-4000-8000-000000000010';
+    const incidentId = '00000000-0000-4000-8000-000000000011';
+    const recipient = 'preview-customer@example.invalid';
+    const note = 'Reviewed the internal dispatch procedure.';
+    const customerMessage = 'We are sorry your delivery arrived late.';
+    const rating = { id: ratingId, stars: 2, comment: 'Fixture rating', resolution_status: 'Open' };
+    const incident = {
+      id: incidentId, category: 'late_delivery', description: 'Fixture complaint',
+      status: 'open', reported_at: '2026-11-19T06:00:00Z',
+    };
+    const writes = [];
+    await context.route(`${apiOrigin}/api/csat/ratings?*`, route => route.fulfill({ json: { ratings: [rating] } }));
+    await context.route(`${apiOrigin}/api/csat/incidents?*`, route => route.fulfill({ json: { incidents: [incident] } }));
+    await context.route(`${apiOrigin}/api/csat/*/*/resolution-email`, route => route.fulfill({ json: {
+      recipient, subject: 'An update on your feedback', unavailableReason: null,
+    } }));
+    await context.route(`${apiOrigin}/api/csat/ratings/${ratingId}/resolve`, route => {
+      writes.push(route.request().postDataJSON());
+      rating.resolution_status = 'Resolved';
+      rating.resolution_note = note;
+      rating.customer_resolution_message = customerMessage;
+      rating.resolution_email_status = 'sent';
+      return route.fulfill({ json: { rating } });
+    });
+    await context.route(`${apiOrigin}/api/csat/incidents/${incidentId}/resolve`, route => {
+      writes.push(route.request().postDataJSON());
+      incident.status = 'resolved';
+      return route.fulfill({ json: { incident, serviceRequestStatus: 'Delivered' } });
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(8_000);
+    await page.goto(`${baseUrl}/branch-manager/csat`);
+    const ratingRow = page.getByRole('row').filter({ hasText: 'Fixture rating' });
+    await ratingRow.getByRole('button', { name: 'Resolve' }).click();
+    const dialog = page.getByRole('alertdialog');
+    const previewButton = dialog.getByRole('button', { name: 'Preview resolution' });
+    const noteField = dialog.getByRole('textbox', { name: 'Internal resolution note' });
+    const messageField = dialog.getByRole('textbox', { name: 'Resolution message to customer — sent by email' });
+    await dialog.getByText(recipient, { exact: true }).waitFor();
+    await messageField.fill(customerMessage);
+    await noteField.fill('          ');
+    assert.equal(await previewButton.isDisabled(), true);
+    await noteField.fill(` ${note} `);
+    await messageField.fill(' 123456789 ');
+    assert.equal(await previewButton.isDisabled(), true);
+    await messageField.fill(` ${customerMessage} `);
+    await previewButton.click();
+    const email = dialog.getByRole('region', { name: 'Customer email preview' });
+    await email.getByText(customerMessage, { exact: true }).waitFor();
+    assert.equal(await email.getByText(note, { exact: true }).count(), 0);
+    await dialog.getByText(note, { exact: true }).waitFor();
+    assert.equal(writes.length, 0);
+    await dialog.getByRole('button', { name: 'Back to edit' }).click();
+    assert.equal(await messageField.inputValue(), ` ${customerMessage} `);
+    await previewButton.click();
+    await dialog.getByRole('button', { name: 'Resolve and send email' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    await ratingRow.getByRole('button', { name: 'Delivery' }).click();
+    await page.getByText(customerMessage, { exact: true }).waitFor();
+
+    await page.getByRole('button', { name: 'Incidents', exact: true }).click();
+    await page.getByRole('row').filter({ hasText: 'Fixture complaint' }).getByRole('button', { name: 'Resolve' }).click();
+    await dialog.getByText(/Late delivery ·/).waitFor();
+    await dialog.getByText(recipient, { exact: true }).waitFor();
+    await dialog.getByRole('checkbox', { name: 'Email a response to the customer' }).uncheck();
+    await dialog.getByRole('textbox', { name: 'Internal resolution note' }).fill(note);
+    await previewButton.click();
+    assert.equal(await email.count(), 0);
+    await dialog.getByRole('button', { name: 'Resolve', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.deepEqual(writes, [
+      { note, emailCustomer: true, customerMessage, previewRecipient: recipient },
+      { note, emailCustomer: false },
+    ]);
+  } finally {
+    await context.close();
+    await browser.close();
+  }
+});
+
 test('Branch Manager logs the first response and sees the refreshed Incident metrics', { timeout: 30_000 }, async () => {
   const browser = await chromium.launch({ headless: true });
   const session = sessionFor('branch-manager');
@@ -241,8 +329,19 @@ test('owner CSAT requests use only the explicitly selected live branch UUID', { 
   const requests = [];
   try {
     await context.route(`${apiOrigin}/api/csat/**`, route => {
-      requests.push(new URL(route.request().url()));
-      return route.fulfill({ json: { ratings: [], summary: null } });
+      const url = new URL(route.request().url());
+      requests.push(url);
+      return route.fulfill({ json: {
+        ratings: [], summary: null,
+        incidents: url.pathname.endsWith('/incidents') ? [{
+          id: 'resolved-incident',
+          description: 'Resolved delivery complaint',
+          status: 'resolved',
+          resolution_note: 'Reviewed the Incident with the dispatch team.',
+          customer_resolution_message: 'We are sorry your delivery arrived late.',
+          resolution_email_status: 'sent',
+        }] : [],
+      } });
     });
     const page = await context.newPage();
     await page.goto(`${baseUrl}/branch-owner/csat`);
@@ -259,8 +358,14 @@ test('owner CSAT requests use only the explicitly selected live branch UUID', { 
     const complaintsLoaded = page.waitForResponse(response => response.url().includes('maxStars=3'));
     await page.getByRole('button', { name: 'View all', exact: true }).last().click();
     await complaintsLoaded;
+    await page.getByRole('combobox', { name: 'Feedback type' }).click();
+    await page.getByRole('option', { name: 'Incidents' }).click();
+    const incident = page.getByRole('row').filter({ hasText: 'Resolved delivery complaint' });
+    await incident.getByText('Reviewed the Incident with the dispatch team.').waitFor();
+    await incident.getByText('We are sorry your delivery arrived late.').waitFor();
     assert.ok(requests.some(url => url.pathname.endsWith('/summary')));
     assert.ok(requests.some(url => url.searchParams.get('maxStars') === '3'));
+    assert.ok(requests.some(url => url.pathname.endsWith('/incidents')));
     assert.ok(requests.every(url => url.searchParams.get('branchId') === branches[1].id),
       'Summary, ratings and complaints must all carry the selected UUID');
   } finally { await context.close(); await browser.close(); }
@@ -634,6 +739,7 @@ test('Branch Manager creates one walk-in order with several cylinder sizes', { t
     // A size already on the order is not offered again.
     assert.equal(await page.getByRole('option', { name: /^2\.7kg/ }).count(), 0);
     await page.getByRole('option', { name: /^5kg/ }).click();
+    await page.locator('#new-request-quantity').fill('1');
     await page.locator('#new-request-quantity-2').fill('3');
     await page.getByText('Total ₱1,250.00', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Create Request' }).click();
@@ -711,4 +817,117 @@ test('Branch Manager edits a customer profile and can see later pages of order h
     await context.close();
     await browser.close();
   }
+});
+
+test('long Service Request names fit a narrow layout and remain available in row details', { timeout: 20000 }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const session = sessionFor('branch-manager');
+  session.user.app_metadata.branch_ids = [branches[0].id];
+  session.user.app_metadata.branches = [branches[0].name];
+  const { context } = await createContext(browser, session);
+  try {
+    const name = 'A'.repeat(110);
+    const row = {
+      id: 'qa-r1', sr_code: 'SR-LONG', branch_id: branches[0].id, status: 'Pending',
+      order_source: 'Mobile App', customer_name: name, customer_contact: '+639171234567',
+      delivery_address: 'QA street', cylinder_size: '11kg', quantity: 1, unit_price: 600,
+      total_amount: 600, requested_at: new Date().toISOString(), dispatched_at: null, rider_id: null,
+    };
+    await context.route(apiOrigin + '/api/service-requests', route =>
+      route.fulfill({ json: { serviceRequests: [row] } }));
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 900, height: 1000 });
+    await page.goto(baseUrl + '/branch-manager/service-requests');
+    const nameSpan = page.getByText(name, { exact: true });
+    await nameSpan.waitFor();
+    const result = await nameSpan.evaluate(element => {
+      const wrapper = element.closest('table').parentElement;
+      return {
+        overflow: wrapper.scrollWidth > wrapper.clientWidth,
+        textOverflow: getComputedStyle(element).textOverflow,
+        truncates: element.scrollWidth > element.clientWidth,
+      };
+    });
+    assert.deepEqual(result, { overflow: false, textOverflow: 'ellipsis', truncates: true });
+    await page.setViewportSize({ width: 360, height: 800 });
+    const fits = await nameSpan.evaluate(element => {
+      const wrapper = element.closest('table').parentElement;
+      return wrapper.scrollWidth <= wrapper.clientWidth;
+    });
+    assert.equal(fits, true);
+    await nameSpan.click();
+    await page.getByText(name, { exact: true }).nth(1).waitFor();
+  } finally { await context.close(); await browser.close(); }
+});
+
+test('changing points per cylinder requires confirmation', { timeout: 25000 }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const { context } = await createContext(browser, sessionFor('franchise-admin'));
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    const writes = [];
+    const ratePath = apiOrigin + '/api/loyalty/franchise/point-rates';
+    const rates = { '2.7kg': 1, '5kg': 2, '11kg': 3, '22kg': 4, '50kg': 5 };
+    await context.route(ratePath, route => {
+      if (route.request().method() === 'PATCH') {
+        writes.push(route.request().postDataJSON());
+      }
+      return route.fulfill({ json: { point_rates: writes.at(-1) ?? rates } });
+    });
+    await context.route(apiOrigin + '/api/loyalty/franchise/catalog', route =>
+      route.fulfill({ json: { catalogItems: [] } }));
+    await page.goto(baseUrl + '/franchise-admin/loyalty');
+    await page.getByRole('tab', { name: 'Points per Cylinder' }).click();
+    await page.getByRole('spinbutton', { name: 'Points per 11 kg cylinder' }).fill('25');
+    const save = page.getByRole('button', { name: 'Save point rates' });
+    const confirm = page.getByRole('alertdialog', { name: 'Update points per cylinder?' });
+    await save.click();
+    await confirm.getByText('11 kg: 3 → 25 pts', { exact: true }).waitFor();
+    assert.equal(writes.length, 0);
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await save.click();
+    await confirm.getByRole('button', { name: 'Confirm point rates', exact: true }).click();
+    await confirm.waitFor({ state: 'hidden' });
+    assert.deepEqual(writes, [{ ...rates, '11kg': 25 }]);
+  } finally { await context.close(); await browser.close(); }
+});
+
+test('cancelling a reorder requires confirmation before updating its status', { timeout: 20000 }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const session = sessionFor('branch-manager');
+  session.user.app_metadata.branch_ids = [branches[0].id];
+  session.user.app_metadata.branches = [branches[0].name];
+  const { context } = await createContext(browser, session);
+  try {
+    const request = { id: 'fixture-reorder', product_id: 'qa-product', product_name: '11kg Cylinder', requested_qty: 10,
+      status: 'Pending', requested_by_name: 'QA Manager', requested_at: new Date().toISOString() };
+    const writes = [];
+    await context.route(apiOrigin + '/api/inventory/stock-levels', route => route.fulfill({ json: { stockLevels: [
+      { stock_level_id: 'qa-stock', product_id: 'qa-product', product_name: '11kg Cylinder', current_qty: 20, threshold_qty: 10 },
+    ] } }));
+    await context.route(apiOrigin + '/api/inventory/reorder-requests', route =>
+      route.fulfill({ json: { reorderRequests: [request] } }));
+    await context.route(apiOrigin + '/api/inventory/reorder-requests/fixture-reorder/status', route => {
+      writes.push(route.request().postDataJSON());
+      return route.fulfill({ json: { reorderRequest: { ...request, status: 'Cancelled' } } });
+    });
+    const page = await context.newPage();
+    await page.goto(baseUrl + '/branch-manager/inventory');
+    await page.getByRole('tab', { name: 'Order Stocks' }).click();
+    const row = page.getByRole('row').filter({ hasText: 'QA Manager' });
+    const more = row.getByRole('button', { name: 'More actions' });
+    const cancel = page.getByRole('menuitem', { name: 'Cancel', exact: true });
+    const confirm = page.getByRole('alertdialog', { name: 'Cancel this reorder request?' });
+    await more.click();
+    await cancel.click();
+    await confirm.waitFor();
+    assert.equal(writes.length, 0);
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await more.click();
+    await cancel.click();
+    await confirm.getByRole('button', { name: 'Cancel reorder' }).click();
+    await row.getByText('Cancelled', { exact: true }).waitFor();
+    assert.deepEqual(writes, [{ status: 'Cancelled' }]);
+  } finally { await context.close(); await browser.close(); }
 });
