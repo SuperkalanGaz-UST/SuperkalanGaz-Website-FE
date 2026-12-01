@@ -9,6 +9,7 @@ import { fetchJson } from '../../lib/api';
 import { useBranch } from '../contexts/BranchContext';
 import { RatingRow, RatingStars, formatDate } from './CSATSatisfaction';
 import { ReportFilterDropdown } from './ReportFilterDropdown';
+import { FeedbackResolutionDetails } from '../../components/FeedbackResolutionDetails';
 
 export function CustomerRatingsFull({ onBack }: { onBack: () => void }) {
   const { selectedBranchId } = useBranch();
@@ -30,11 +31,10 @@ export function CustomerRatingsFull({ onBack }: { onBack: () => void }) {
     enabled: !!selectedBranchId,
     staleTime: 30_000,
   });
-  const ratings = data?.ratings ?? [];
   const error = queryError ? 'Failed to load ratings. Please refresh.' : null;
 
   const filteredData = useMemo(() => {
-    return ratings.filter((row) => {
+    return (data?.ratings ?? []).filter((row) => {
       const matchesStar = filterRating === 'all' || row.stars === parseInt(filterRating);
       const q = searchQuery.toLowerCase();
       const matchesSearch =
@@ -43,7 +43,7 @@ export function CustomerRatingsFull({ onBack }: { onBack: () => void }) {
         (row.comment ?? '').toLowerCase().includes(q);
       return matchesStar && matchesSearch;
     });
-  }, [ratings, searchQuery, filterRating]);
+  }, [data, searchQuery, filterRating]);
 
   const totalPages = Math.ceil(filteredData.length / ITEMS_PER_PAGE);
   const currentData = filteredData.slice(
@@ -155,6 +155,7 @@ export function CustomerRatingsFull({ onBack }: { onBack: () => void }) {
                     </td>
                     <td className="py-4 px-3 text-[13px] text-gray-600">
                       {row.comment ?? <span className="italic text-gray-400">No comment</span>}
+                      {row.resolution_note && <div className="mt-2"><FeedbackResolutionDetails resolution={row} /></div>}
                     </td>
                     <td className="py-4 px-3 text-[13px] text-gray-600 whitespace-nowrap">
                       {formatDate(row.submitted_at)}

@@ -30,7 +30,7 @@
 .noCustomerNote { margin-right: auto; font-size: 0.8rem; color: var(--warning); }
 
 .tabsWrapper { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 1rem 1.25rem; border-bottom: 1px solid #f3f4f6; }
-.toolbarTabs { flex: 0 0 auto; }
+.toolbarTabs { flex: 0 0 auto; max-width: 100%; }
 .toolbarControls { display: flex; align-items: center; justify-content: flex-end; gap: 0.55rem; min-width: 0; flex: 1 1 420px; }
 .searchField, .dateField { display: flex; height: 2.5rem; align-items: center; gap: 0.35rem; padding: 0 0.7rem; border: 1px solid var(--border); border-radius: 0.5rem; color: var(--muted-foreground); background: var(--card); }
 .searchField { min-width: 230px; flex: 1 1 300px; }
@@ -41,11 +41,9 @@
 .dateField input[type='date'] { flex: 1; width: 0; min-width: 0; max-width: 100%; border: 0; color: #64748b; font-size: 13px; }
 .dateField input[type='date']::-webkit-calendar-picker-indicator { flex-shrink: 0; margin: 0; padding: 2px; opacity: .65; cursor: pointer; }
 
-/* table-layout: fixed + the <colgroup> bound each column. The table wrapper
-   scrolls on narrower content canvases instead of letting badges overlap. */
-
-.table { width: 100%; min-width: 1120px; table-layout: fixed; border-collapse: collapse; font-size: 0.78rem; }
-.tableWrapper { max-width: 100%; overflow-x: auto; }
+/* Stack the existing cells when the content area is too narrow for the table. */
+.table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.78rem; }
+.tableWrapper { position: relative; max-width: 100%; container-type: inline-size; }
 .table th { padding: 0.75rem 0.6rem; text-align: left; font-size: 0.68rem; font-weight: 650; color: #526078; border-bottom: 2px solid #cbd5e1; background-color: #f8fafc; white-space: nowrap; }
 .table td { padding: 0.75rem 0.6rem; border-bottom: 1px solid #edf1f5; color: var(--foreground); vertical-align: top; overflow-wrap: break-word; }
 .table tbody tr:last-child td { border-bottom: none; }
@@ -147,10 +145,34 @@
 .statusCellFlex { display: flex; align-items: center; justify-content: flex-start; gap: 0.5rem; flex-wrap: wrap; }
 .statusCellFlex > svg { flex-shrink: 0; }
 
+@container (width < 1120px) {
+    .table, .table tbody { display: block; }
+    .table colgroup { display: none; }
+    .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .table tbody tr { display: block; border-bottom: 1px solid #edf1f5; }
+    .table tbody tr:last-child { border-bottom: 0; }
+    .table tbody tr.clickableRow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0.5rem 0.65rem; }
+    .table tbody td { display: block; min-width: 0; border-bottom: 0; }
+    .table tbody tr.clickableRow td { padding: 0.45rem 0.5rem !important; }
+    .table td[data-label]::before { display: block; margin-bottom: 0.25rem; content: attr(data-label); color: var(--muted-foreground); font-size: 0.68rem; font-weight: 600; }
+    .table td.contactCell, .requestIdCell, .riderCell .primaryText { white-space: normal; }
+    .cylinderCell { text-align: left; }
+    .walkInSourceBadge { min-width: 0; white-space: normal; }
+    .actionsCell { grid-column: 1 / -1; }
+    .actionButtons button { height: auto; min-height: 2rem; max-width: 100%; white-space: normal; }
+    .editorGrid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+    .editorActions { flex-wrap: wrap; }
+}
+
+@container (width < 460px) {
+    .table tbody tr.clickableRow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .customerCell { grid-column: 1 / -1; }
+}
+
 .expandedPanelCell { background-color: var(--muted); padding: 0 !important; border-bottom: 1px solid #edf1f5; }
 .expandedPanel { padding: 1rem 1.25rem; display: flex; flex-direction: column; gap: 0.75rem; }
 .timelineGrid { display: flex; flex-wrap: wrap; gap: 2rem; align-items: flex-start; }
-.timelineItem { display: flex; flex-direction: column; gap: 0.25rem; min-width: 120px; }
+.timelineItem { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .timelineLabel { font-size: 0.7rem; font-weight: 600; color: #526078; text-transform: uppercase; letter-spacing: 0.02em; }
 .timelineTime, .timelineText { font-size: 0.8125rem; color: #101828; }
 
@@ -158,6 +180,7 @@
     .metricsGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .metricItem:nth-child(2) { border-right: none; }
     .metricItem:nth-child(-n + 2) { border-bottom: 1px solid #edf1f5; }
+    .toolbarTabs > div > div { display: flex !important; flex-wrap: wrap; height: auto !important; justify-content: flex-start !important; }
     .toolbarControls { flex-basis: 100%; justify-content: stretch; }
     .searchField { flex-basis: auto; }
 }
@@ -170,7 +193,8 @@
     .metricItem, .metricItem:nth-child(2) { border-right: none; border-bottom: 1px solid #edf1f5; }
     .metricItem:last-child { border-bottom: none; }
     .tabsWrapper { align-items: stretch; }
-    .toolbarTabs { overflow-x: auto; }
+    .toolbarTabs { width: 100%; min-width: 0; }
+    .searchField { min-width: 0; }
     .toolbarControls { align-items: stretch; flex-direction: column; }
     .searchField, .dateField { width: 100%; flex: none; }
     .toolbarControls > button { align-self: flex-start; }

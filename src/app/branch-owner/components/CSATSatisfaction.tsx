@@ -9,6 +9,7 @@ import { Star, MessageSquare, AlertCircle } from 'lucide-react';
 import { apiFetch, fetchJson } from '../../lib/api';
 import { useBranch } from '../contexts/BranchContext';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../components/ui/tooltip';
+import { FeedbackResolutionDetails, type FeedbackResolutionFields } from '../../components/FeedbackResolutionDetails';
 
 // ── shared types ─────────────────────────────────────────────────────────────
 
@@ -20,13 +21,12 @@ interface SummaryRow {
   total_ratings: number;
 }
 
-export interface RatingRow {
+export interface RatingRow extends FeedbackResolutionFields {
   id: string;
   stars: number;
   comment: string | null;
   submitted_at: string;
   resolution_status: 'Open' | 'Resolved';
-  resolution_note: string | null;
   resolved_at: string | null;
   customer_name: string | null;
   customer_id: string;
@@ -305,7 +305,9 @@ export function CSATSatisfaction() {
                       </span>
                     </td>
                     <td className="py-3 px-2 text-[13px] text-gray-600">
-                       {i.resolution_note ?? <span className="italic text-gray-400">—</span>}
+                       {i.resolution_note
+                         ? <FeedbackResolutionDetails resolution={i} />
+                         : <span className="italic text-gray-400">—</span>}
                     </td>
                     <td className="py-3 px-2 text-[13px] text-gray-500 whitespace-nowrap">
                       {formatDate(i.resolved_at || '')}

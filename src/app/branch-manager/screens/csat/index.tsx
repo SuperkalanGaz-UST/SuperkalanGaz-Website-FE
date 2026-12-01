@@ -6,7 +6,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw, Star, MessageSquare, AlertTriangle, Flag, AlertCircle, CheckCircle, Clock } from 'lucide-react';
 import { toast } from 'sonner';
 import { KPICard } from '../../../components/KPICard';
-import { ConfirmActionDialog } from '../../../components/ConfirmActionDialog';
+import { FeedbackResolutionDetails, type FeedbackResolutionFields } from '../../../components/FeedbackResolutionDetails';
+import { ResolveFeedbackDialog, type ResolutionDraft } from './ResolveFeedbackDialog';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { Tabs, TabsList, TabsTrigger } from '../../components/Tabs';
@@ -35,7 +36,7 @@ interface ServiceRequestContext extends ServiceRequestCylinderFields {
  * A CSAT rating row from GET /csat/ratings. Ratings are submitted by customers on
  * mobile; this screen only reads them and records the BM's follow-up.
  */
-interface RatingRow {
+interface RatingRow extends FeedbackResolutionFields {
     id: string;
     branch_id: string;
     service_request_id: string;
@@ -44,7 +45,6 @@ interface RatingRow {
     comment: string | null;
     submitted_at: string;
     resolution_status: 'Open' | 'Resolved';
-    resolution_note: string | null;
     resolved_by: string | null;
     resolved_at: string | null;
     created_at: string;
@@ -80,7 +80,7 @@ const RESOLUTION_TABS: { value: string; label: string }[] = [
  * BM-US-04). Unlike ratings, these are logged BY the Branch Manager (via the
  * Orders screen's "Log Complaint" action), not submitted by the customer.
  */
-interface IncidentRow {
+interface IncidentRow extends FeedbackResolutionFields {
     id: string;
     branch_id: string;
     customer_id: string | null;
@@ -91,7 +91,6 @@ interface IncidentRow {
     priority: string;
     reported_at: string;
     first_response_at: string | null;
-    resolution_note: string | null;
     escalated: boolean;
     escalated_at: string | null;
     created_at: string;
@@ -192,11 +191,9 @@ export default function Csat() {
 
     // Expanded delivery-context panel (BM-039).
     const [detailId, setDetailId] = useState<string | null>(null);
-    // Resolve-with-note panel (BM-040/041).
-    const [resolveId, setResolveId] = useState<string | null>(null);
-    const [note, setNote] = useState('');
-    const [noteError, setNoteError] = useState<string | null>(null);
-    const [resolvingId, setResolvingId] = useState<string | null>(null);
+    const [resolutionTarget, setResolutionTarget] = useState<
+        { kind: 'ratings'; id: string } | { kind: 'incidents'; id: string; incident: IncidentRow } | null
+    >(null);
 
     // Incidents view (BM-US-04).
     const [incidentStatus, setIncidentStatus] = useState('open');
@@ -245,33 +242,6 @@ export default function Csat() {
 
     const [incidentDetailId, setIncidentDetailId] = useState<string | null>(null);
     const [escalatingId, setEscalatingId] = useState<string | null>(null);
-    const [resolveIncident, setResolveIncident] = useState<IncidentRow | null>(null);
-    const [resolvingIncident, setResolvingIncident] = useState(false);
-
-    const handleResolveIncident = async (id: string, note: string) => {
-        setResolvingIncident(true);
-        try {
-            const r = await apiFetch(`/csat/incidents/${id}/resolve`, { method: 'POST', body: JSON.stringify({ note }) });
-            const data = await r.json();
-            if (!r.ok) {
-                toast.error(apiErrorMessage(data, 'Failed to resolve the complaint'));
-                if (r.status === 409) { setResolveIncident(null); void queryClient.invalidateQueries({ queryKey: ['csat-incidents'] }); }
-                return;
-            }
-            setResolveIncident(null);
-            toast.success(data.serviceRequestStatus && data.serviceRequestStatus !== 'Under Review'
-                ? `Complaint resolved. The order is now ${data.serviceRequestStatus}.`
-                : 'Complaint resolved.');
-            void queryClient.invalidateQueries({ queryKey: ['csat-incidents'] });
-            void queryClient.invalidateQueries({ queryKey: ['csat-incident-response-summary'] });
-            void queryClient.invalidateQueries({ queryKey: ['service-requests'] });
-        } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Failed to resolve the complaint');
-        } finally {
-            setResolvingIncident(false);
-        }
-    };
-
     const handleEscalate = async (id: string) => {
         setEscalatingId(id);
         try {
@@ -296,40 +266,40 @@ export default function Csat() {
         }
     };
 
-    const openResolve = (id: string) => {
-        setResolveId(id);
-        setNote('');
-        setNoteError(null);
-    };
-
-    const handleResolve = async (id: string) => {
-        if (!note.trim()) { setNoteError('A resolution note is required'); return; }
-        setResolvingId(id);
-        try {
-            const r = await apiFetch(`/csat/ratings/${id}/resolve`, {
-                method: 'POST',
-                body: JSON.stringify({ note: note.trim() }),
-            });
-            const data = await r.json();
-            if (!r.ok) {
-                // 409: already resolved (a concurrent action won) — reconcile the queue.
-                if (r.status === 409) {
-                    setResolveId(null);
-                    void queryClient.invalidateQueries({ queryKey: ['csat-ratings'] });
-                    void queryClient.invalidateQueries({ queryKey: ['csat-summary'] });
-                    return;
-                }
-                setNoteError(apiErrorMessage(data, 'Failed to resolve'));
-                return;
-            }
-            setResolveId(null);
-            // Refresh both: the row leaves the Open queue and the KPI decrements.
+    const handleResolve = async (draft: ResolutionDraft) => {
+        if (!resolutionTarget) return;
+        const { kind, id } = resolutionTarget;
+        const response = await apiFetch(`/csat/${kind}/${id}/resolve`, {
+            method: 'POST',
+            body: JSON.stringify(draft),
+        });
+        const data = await response.json();
+        if (!response.ok && response.status !== 409) {
+            throw new Error(apiErrorMessage(data, 'Could not resolve the feedback.'));
+        }
+        setResolutionTarget(null);
+        if (kind === 'incidents') {
+            void queryClient.invalidateQueries({ queryKey: ['csat-incidents'] });
+            void queryClient.invalidateQueries({ queryKey: ['csat-incident-response-summary'] });
+            void queryClient.invalidateQueries({ queryKey: ['service-requests'] });
+        } else {
             void queryClient.invalidateQueries({ queryKey: ['csat-ratings'] });
             void queryClient.invalidateQueries({ queryKey: ['csat-summary'] });
-        } catch (err) {
-            setNoteError(err instanceof Error ? err.message : 'Failed to resolve');
-        } finally {
-            setResolvingId(null);
+        }
+        if (!response.ok) {
+            toast.error(apiErrorMessage(data, 'The feedback has changed. Refresh and try again.'));
+            return;
+        }
+        const resolved = kind === 'incidents' ? data.incident : data.rating;
+        const confirmation = kind === 'incidents'
+            ? (data.serviceRequestStatus && data.serviceRequestStatus !== 'Under Review'
+                ? `Complaint resolved. The order is now ${data.serviceRequestStatus}.`
+                : 'Complaint resolved.')
+            : 'Feedback marked addressed.';
+        if (resolved.resolution_email_status === 'unconfirmed') {
+            toast.warning(`${confirmation} Email sending could not be confirmed.`);
+        } else {
+            toast.success(resolved.resolution_email_status === 'sent' ? `${confirmation} Email sent.` : confirmation);
         }
     };
 
@@ -435,7 +405,6 @@ export default function Csat() {
                             )}
                             {!loading && !error && ratings.map((r) => {
                                 const isLow = r.stars <= 3;
-                                const isResolving = resolveId === r.id;
                                 return (
                                     <React.Fragment key={r.id}>
                                         {/* Low-CSAT rows are visually distinct (BM-038 AC). */}
@@ -465,8 +434,7 @@ export default function Csat() {
                                                         <Button
                                                             variant="accent"
                                                             size="sm"
-                                                            onClick={() => openResolve(r.id)}
-                                                            disabled={isResolving}
+                                                            onClick={() => setResolutionTarget({ kind: 'ratings', id: r.id })}
                                                         >
                                                             Resolve
                                                         </Button>
@@ -496,51 +464,17 @@ export default function Csat() {
                                                                 <div><span className={styles.detailLabel}>In Transit</span>{formatDateTime(r.service_request.in_transit_at)}</div>
                                                                 <div><span className={styles.detailLabel}>Delivered</span>{formatDateTime(r.service_request.delivered_at)}</div>
                                                             </div>
-                                                            {r.resolution_status === 'Resolved' && r.resolution_note && (
-                                                                <>
-                                                                    <div className={styles.panelTitle}>Resolution</div>
-                                                                    <div className={styles.resolutionNote}>{r.resolution_note}</div>
-                                                                </>
-                                                            )}
                                                         </div>
                                                     ) : (
                                                         <div className={styles.panel}>
                                                             <span className={styles.mutedText}>The associated service request is not available.</span>
                                                         </div>
                                                     )}
+                                                    {r.resolution_note && <div className={styles.resolutionNote}><FeedbackResolutionDetails resolution={r} /></div>}
                                                 </td>
                                             </tr>
                                         )}
 
-                                        {/* Log a resolution note and mark addressed (BM-040 + BM-041). */}
-                                        {isResolving && (
-                                            <tr className={styles.panelRow}>
-                                                <td colSpan={6}>
-                                                    <div className={styles.resolvePanel}>
-                                                        <label className={styles.fieldLabel}>
-                                                            Resolution note <span className={styles.requiredMark} aria-hidden="true">*</span>
-                                                        </label>
-                                                        <textarea
-                                                            className={styles.textArea}
-                                                            rows={3}
-                                                            aria-required="true"
-                                                            placeholder="e.g. Called the customer, apologised for the delay, refunded the delivery fee and re-briefed the rider."
-                                                            value={note}
-                                                            onChange={(e) => { setNote(e.target.value); setNoteError(null); }}
-                                                        />
-                                                        {noteError && <div className={styles.fieldError}>{noteError}</div>}
-                                                        <div className={styles.panelActions}>
-                                                            <Button variant="ghost" size="sm" onClick={() => setResolveId(null)} disabled={resolvingId === r.id}>
-                                                                Cancel
-                                                            </Button>
-                                                            <Button variant="accent" size="sm" onClick={() => handleResolve(r.id)} disabled={resolvingId === r.id}>
-                                                                {resolvingId === r.id ? 'Saving…' : 'Log & Mark Addressed'}
-                                                            </Button>
-                                                        </div>
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        )}
                                     </React.Fragment>
                                 );
                             })}
@@ -649,7 +583,7 @@ export default function Csat() {
                                                         {incidentDetailId === i.id ? 'Hide' : 'Delivery'}
                                                     </Button>
                                                     {(i.status === 'open' || i.status === 'in_progress') && (
-                                                        <Button variant="primary" size="sm" onClick={() => setResolveIncident(i)}>
+                                                        <Button variant="primary" size="sm" onClick={() => setResolutionTarget({ kind: 'incidents', id: i.id, incident: i })}>
                                                             Resolve
                                                         </Button>
                                                     )}
@@ -680,9 +614,6 @@ export default function Csat() {
                                                                 <div><span className={styles.detailLabel}>Status</span>{i.service_request.status}</div>
                                                                 <div><span className={styles.detailLabel}>Delivery Rider</span>{i.rider_name ?? '—'}</div>
                                                                 <div className={styles.detailWide}><span className={styles.detailLabel}>Address</span>{i.service_request.delivery_address}</div>
-                                                                {i.resolution_note && (
-                                                                    <div className={styles.detailWide}><span className={styles.detailLabel}>Resolution</span>{i.resolution_note}</div>
-                                                                )}
                                                             </div>
                                                             <div className={styles.panelTitle}>SLA Timeline</div>
                                                             <div className={styles.detailGrid}>
@@ -697,6 +628,7 @@ export default function Csat() {
                                                             <span className={styles.mutedText}>The associated service request is not available.</span>
                                                         </div>
                                                     )}
+                                                    {i.resolution_note && <div className={styles.resolutionNote}><FeedbackResolutionDetails resolution={i} /></div>}
                                                 </td>
                                             </tr>
                                         )}
@@ -706,27 +638,27 @@ export default function Csat() {
                         </table>
                     </div>
                 </div>
-                {resolveIncident && (
-                    <ConfirmActionDialog
-                        key={resolveIncident.id}
-                        open
-                        onOpenChange={(open) => { if (!open && !resolvingIncident) setResolveIncident(null); }}
-                        title="Resolve this complaint?"
-                        description={<>
-                            <span className="block font-medium text-gray-900">{CATEGORY_LABELS[resolveIncident.category] ?? resolveIncident.category} · {resolveIncident.customer_name ?? 'Unknown customer'}</span>
-                            <span className="mt-1 block">
-                                The complaint closes and its order leaves Under Review: back to Delivered if it was delivered, otherwise Cancelled.
-                            </span>
-                        </>}
-                        confirmLabel="Resolve"
-                        busyLabel="Resolving…"
-                        icon={<CheckCircle className="h-5 w-5" />}
-                        busy={resolvingIncident}
-                        reasonLabel="Resolution note"
-                        onConfirm={(note) => handleResolveIncident(resolveIncident.id, note)}
-                    />
-                )}
                 </>
+            )}
+            {resolutionTarget && (
+                <ResolveFeedbackDialog
+                    key={resolutionTarget.id}
+                    path={`/csat/${resolutionTarget.kind}/${resolutionTarget.id}`}
+                    title={resolutionTarget.kind === 'incidents' ? 'Resolve this complaint?' : 'Resolve feedback'}
+                    resolveLabel={resolutionTarget.kind === 'incidents' ? 'Resolve' : 'Log & Mark Addressed'}
+                    noteMaxLength={resolutionTarget.kind === 'incidents' ? 1000 : undefined}
+                    context={resolutionTarget.kind === 'incidents' ? <>
+                        <span className="block font-medium text-gray-900">
+                            {CATEGORY_LABELS[resolutionTarget.incident.category] ?? resolutionTarget.incident.category}
+                            {' · '}{resolutionTarget.incident.customer_name ?? 'Unknown customer'}
+                        </span>
+                        <span className="mt-1 block">
+                            When the last open complaint closes, the order leaves Under Review. It returns to Delivered if it was delivered, or becomes Cancelled.
+                        </span>
+                    </> : undefined}
+                    onClose={() => setResolutionTarget(null)}
+                    onResolve={handleResolve}
+                />
             )}
         </div>
     );

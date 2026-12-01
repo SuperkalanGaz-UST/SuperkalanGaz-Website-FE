@@ -43,7 +43,7 @@ export function AppSidebar({ entries, activeScreen, onNavigate, compactSpacing }
     <div
       className={`relative h-screen shrink-0 transition-[width] duration-150 ease-out ${
         isExpanded ? 'w-72' : 'w-24'
-      }`}
+      } ${account.role === 'branch-manager' ? 'bm-sidebar' : ''}`}
     >
       <aside
         className="flex h-full w-full flex-col overflow-hidden bg-[#007BC1] text-white"

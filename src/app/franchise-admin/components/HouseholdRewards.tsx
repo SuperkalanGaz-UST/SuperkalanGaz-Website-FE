@@ -6,6 +6,7 @@ import { Gift, ImagePlus, Plus } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Header } from '../../components/Header';
+import { ConfirmActionDialog } from '../../components/ConfirmActionDialog';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
@@ -284,6 +285,7 @@ function RewardEditor({
 
 function CylinderPointRates() {
   const queryClient = useQueryClient();
+  const [pendingRates, setPendingRates] = useState<PointRates | null>(null);
   const rates = useQuery({
     queryKey: ['franchise-household-rates'],
     queryFn: () => fetchRewardsConfiguration<{ point_rates: PointRates }>(pointRatesPath),
@@ -295,15 +297,18 @@ function CylinderPointRates() {
     }),
     onSuccess: (data) => {
       queryClient.setQueryData(['franchise-household-rates'], data);
+      setPendingRates(null);
       toast.success('Points per cylinder saved.');
     },
   });
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (save.isPending) return;
+    if (save.isPending || !rates.data) return;
     const form = new FormData(event.currentTarget);
     const values = Object.fromEntries(CYLINDER_SIZES.map((size) => [size, Number(form.get(size))])) as PointRates;
-    save.mutate(values);
+    if (CYLINDER_SIZES.every(size => values[size] === rates.data.point_rates[size])) return;
+    save.reset();
+    setPendingRates(values);
   }
 
   return (
@@ -330,9 +335,29 @@ function CylinderPointRates() {
               </label>
             ))}
           </fieldset>
-          {save.error && <p role="alert" className="mt-4 text-sm text-red-700">{save.error.message}</p>}
           <Button type="submit" className={`mt-5 ${primaryAction}`} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save point rates'}</Button>
         </form>
+      )}
+      {pendingRates && rates.data && (
+        <ConfirmActionDialog
+          open
+          onOpenChange={(open) => { if (!open) setPendingRates(null); }}
+          title="Update points per cylinder?"
+          description={<>
+            <p>These rates will apply across the franchise to future deliveries.</p>
+            <ul className="mt-3 space-y-1 font-medium text-gray-900">
+              {CYLINDER_SIZES.filter(size => rates.data.point_rates[size] !== pendingRates[size]).map(size => (
+                <li key={size}>{size.replace('kg', ' kg')}: {rates.data.point_rates[size]} → {pendingRates[size]} pts</li>
+              ))}
+            </ul>
+            {save.error && <p role="alert" className="mt-3 text-red-700">{save.error.message}</p>}
+          </>}
+          confirmLabel="Confirm point rates"
+          busyLabel="Saving…"
+          icon={<Gift className="h-5 w-5" />}
+          busy={save.isPending}
+          onConfirm={() => save.mutate(pendingRates)}
+        />
       )}
     </section>
   );

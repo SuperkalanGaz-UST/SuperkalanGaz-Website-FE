@@ -322,8 +322,12 @@ export default function Inventory() {
     };
 
     const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
-    const [deliverReorder, setDeliverReorder] = useState<ReorderRequestRow | null>(null);
+    const [reorderConfirmation, setReorderConfirmation] = useState<{
+        request: ReorderRequestRow;
+        status: 'Delivered' | 'Cancelled';
+    } | null>(null);
     const updateReorderStatus = async (id: string, status: 'Approved' | 'Delivered' | 'Cancelled') => {
+        if (statusUpdatingId) return false;
         setStatusUpdatingId(id);
         try {
             const res = await apiFetch(`/inventory/reorder-requests/${id}/status`, {
@@ -340,8 +344,10 @@ export default function Inventory() {
                 loadStockLevels().catch(() => { /* cards just stay stale until next reload */ });
             }
             toast.success(`Reorder request marked ${status}.`);
+            return true;
         } catch (err) {
             toast.error(err instanceof Error ? err.message : `Failed to mark request ${status}`);
+            return false;
         } finally {
             setStatusUpdatingId(null);
         }
@@ -587,7 +593,7 @@ export default function Inventory() {
                                                     size="sm"
                                                     variant="primary"
                                                     disabled={statusUpdatingId === req.id}
-                                                    onClick={() => setDeliverReorder(req)}
+                                                    onClick={() => setReorderConfirmation({ request: req, status: 'Delivered' })}
                                                 >
                                                     {statusUpdatingId === req.id ? 'Updating…' : 'Mark Delivered'}
                                                 </Button>
@@ -595,7 +601,7 @@ export default function Inventory() {
                                                     ...(req.status === 'Pending'
                                                         ? [{ label: 'Approve', onClick: () => updateReorderStatus(req.id, 'Approved') }]
                                                         : []),
-                                                    { label: 'Cancel', onClick: () => updateReorderStatus(req.id, 'Cancelled') },
+                                                    { label: 'Cancel', onClick: () => setReorderConfirmation({ request: req, status: 'Cancelled' }), danger: true },
                                                 ]} />
                                             </div>
                                         ) : (
@@ -609,23 +615,29 @@ export default function Inventory() {
                 </div>
             </div>
             </section>
-            {deliverReorder && (
+            {reorderConfirmation && (
                 <ConfirmActionDialog
-                    key={deliverReorder.id}
+                    key={`${reorderConfirmation.request.id}:${reorderConfirmation.status}`}
                     open
-                    onOpenChange={(open) => { if (!open) setDeliverReorder(null); }}
-                    title="Mark this reorder delivered?"
+                    onOpenChange={(open) => { if (!open) setReorderConfirmation(null); }}
+                    title={reorderConfirmation.status === 'Cancelled' ? 'Cancel this reorder request?' : 'Mark this reorder delivered?'}
                     description={<>
-                        <span className="block font-medium text-gray-900">{deliverReorder.product_name} · {deliverReorder.requested_qty} units</span>
+                        <span className="block font-medium text-gray-900">{reorderConfirmation.request.product_name} · {reorderConfirmation.request.requested_qty} units</span>
                         <span className="mt-2 block">
-                            {deliverReorder.requested_qty} units are added to this branch&apos;s stock right away. Only confirm once the delivery has arrived.
+                            {reorderConfirmation.status === 'Cancelled'
+                                ? 'This closes the reorder request. The branch stock quantity stays the same.'
+                                : `${reorderConfirmation.request.requested_qty} units are added to this branch’s stock right away. Confirm once the delivery has arrived.`}
                         </span>
                     </>}
-                    confirmLabel="Mark Delivered"
+                    confirmLabel={reorderConfirmation.status === 'Cancelled' ? 'Cancel reorder' : 'Mark Delivered'}
                     busyLabel="Updating…"
-                    icon={<PackageCheck className="h-5 w-5" />}
-                    busy={statusUpdatingId === deliverReorder.id}
-                    onConfirm={async () => { await updateReorderStatus(deliverReorder.id, 'Delivered'); setDeliverReorder(null); }}
+                    tone={reorderConfirmation.status === 'Cancelled' ? 'danger' : 'primary'}
+                    icon={reorderConfirmation.status === 'Cancelled' ? <PackageX className="h-5 w-5" /> : <PackageCheck className="h-5 w-5" />}
+                    busy={statusUpdatingId === reorderConfirmation.request.id}
+                    onConfirm={async () => {
+                        const { request, status } = reorderConfirmation;
+                        if (await updateReorderStatus(request.id, status)) setReorderConfirmation(null);
+                    }}
                 />
             )}
         </div>
