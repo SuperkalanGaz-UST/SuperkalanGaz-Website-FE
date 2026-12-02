@@ -87,7 +87,17 @@
 .complaintOpenNote { font-size: 0.7rem; line-height: 1.35; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; display: block; }
 .emptyState { text-align: center; padding: 2rem; color: var(--muted-foreground); }
-.paginationRow { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1.25rem; border-top: 1px solid #edf1f5; flex-wrap: wrap; gap: 1rem; }
+.paginationRow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.75rem;
+    padding: 1rem 1.25rem;
+    border-top: 1px solid #edf1f5;
+}
+@media (max-width: 520px) {
+    .paginationRow { grid-template-columns: minmax(0, 1fr); }
+}
 .resultCountTotal { font-size: 0.75rem; color: var(--muted-foreground); font-weight: 500; }
 /* Primary action Button + kebab RowActionsMenu, side by side — allow wrap if needed. */
 .actionButtons { display: flex; gap: 0.4rem; justify-content: flex-end; flex-wrap: wrap; }

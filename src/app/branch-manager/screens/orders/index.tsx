@@ -2008,7 +2008,8 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
                         <div className={styles.resultCountTotal}>
                             Showing {(currentPage - 1) * ITEMS_PER_PAGE + 1}–{Math.min(currentPage * ITEMS_PER_PAGE, filteredRequests.length)} of {filteredRequests.length} orders
                         </div>
-                        <Pagination 
+                        <Pagination
+                            size="large"
                             currentPage={currentPage}
                             totalPages={totalPages}
                             onPageChange={setCurrentPage}

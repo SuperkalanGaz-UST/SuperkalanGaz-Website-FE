@@ -4,9 +4,10 @@ interface PaginationProps {
   currentPage: number;
   totalPages: number;
   onPageChange: (page: number) => void;
+  size?: 'default' | 'large';
 }
 
-export function Pagination({ currentPage, totalPages, onPageChange }: PaginationProps) {
+export function Pagination({ currentPage, totalPages, onPageChange, size = 'default' }: PaginationProps) {
   const getPageNumbers = () => {
     const pages = [];
     const maxVisible = 3;
@@ -25,12 +26,16 @@ export function Pagination({ currentPage, totalPages, onPageChange }: Pagination
     return pages;
   };
 
+  const arrowSize = size === 'large' ? 'w-[1.35rem] h-[1.35rem] grid place-items-center' : 'p-0.5';
+  const pageSize = size === 'large' ? 'w-[1.8rem] h-[1.8rem]' : 'w-6 h-6';
+
   return (
-    <div className="flex items-center justify-center gap-0.5">
+    <nav aria-label="Pagination" className="flex items-center justify-center gap-0.5">
       <button
+        aria-label="Previous page"
         onClick={() => onPageChange(currentPage - 1)}
         disabled={currentPage === 1}
-        className="p-0.5 hover:bg-gray-100 rounded disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+        className={`${arrowSize} hover:bg-gray-100 rounded disabled:opacity-30 disabled:cursor-not-allowed transition-colors`}
       >
         <ChevronLeft className="w-3.5 h-3.5 text-gray-700" />
       </button>
@@ -38,8 +43,9 @@ export function Pagination({ currentPage, totalPages, onPageChange }: Pagination
       {getPageNumbers().map((pageNum) => (
         <button
           key={pageNum}
+          aria-current={pageNum === currentPage ? 'page' : undefined}
           onClick={() => onPageChange(pageNum)}
-          className={`w-6 h-6 rounded-full text-xs font-medium transition-colors ${
+          className={`${pageSize} rounded-full text-xs font-medium transition-colors ${
             pageNum === currentPage
               ? 'bg-[#007BC1] text-white'
               : 'text-gray-700 hover:bg-gray-100'
@@ -50,12 +56,13 @@ export function Pagination({ currentPage, totalPages, onPageChange }: Pagination
       ))}
 
       <button
+        aria-label="Next page"
         onClick={() => onPageChange(currentPage + 1)}
         disabled={currentPage === totalPages}
-        className="p-0.5 hover:bg-gray-100 rounded disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+        className={`${arrowSize} hover:bg-gray-100 rounded disabled:opacity-30 disabled:cursor-not-allowed transition-colors`}
       >
         <ChevronRight className="w-3.5 h-3.5 text-gray-700" />
       </button>
-    </div>
+    </nav>
   );
 }
