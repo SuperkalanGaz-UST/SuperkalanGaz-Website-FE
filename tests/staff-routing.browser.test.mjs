@@ -519,6 +519,9 @@ test('every staff dashboard warns before idle logout and Stay signed in resets t
         assert.equal((await logout).status(), 204);
         await expectPath(page, '/');
         await page.getByRole('heading', { name: 'Sign In', exact: true }).waitFor();
+        await page.clock.resume();
+        await page.getByText('You have been logged out due to inactivity.', { exact: true }).waitFor();
+        assert.equal(await page.getByText('You have been successfully logged out.', { exact: true }).count(), 0);
       } finally {
         await context.close();
       }
@@ -590,6 +593,8 @@ test('signed-out bookmarks require login and logout cannot be undone with Back',
     await page.getByRole('button', { name: 'Log out', exact: true }).click();
     await expectPath(page, '/');
     await page.getByRole('heading', { name: 'Sign In', exact: true }).waitFor();
+    await page.getByText('You have been successfully logged out.', { exact: true }).waitFor();
+    assert.equal(await page.getByText('You have been logged out due to inactivity.', { exact: true }).count(), 0);
     await page.goBack();
     await page.getByRole('heading', { name: 'Sign In', exact: true }).waitFor();
     assert.equal(await page.locator('aside').count(), 0);
