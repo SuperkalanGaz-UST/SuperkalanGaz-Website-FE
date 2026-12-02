@@ -44,9 +44,10 @@ interface RatingRow extends FeedbackResolutionFields {
     stars: number;
     comment: string | null;
     submitted_at: string;
-    resolution_status: 'Open' | 'Resolved';
+    resolution_status: 'New' | 'Reviewed' | 'Open' | 'Resolved';
     resolved_by: string | null;
     resolved_at: string | null;
+    reviewed_at: string | null;
     created_at: string;
     // Enrichments appended by the list endpoint.
     customer_name: string | null;
@@ -70,7 +71,9 @@ interface IncidentResponseSummary {
 
 /** Queue filters → the API's ?resolution values. */
 const RESOLUTION_TABS: { value: string; label: string }[] = [
+    { value: 'New', label: 'New' },
     { value: 'Open', label: 'Open' },
+    { value: 'Reviewed', label: 'Reviewed' },
     { value: 'Resolved', label: 'Resolved' },
     { value: 'all', label: 'All' },
 ];
@@ -163,8 +166,9 @@ export default function Csat() {
     const queryClient = useQueryClient();
     const [view, setView] = useState('ratings');
 
-    const [resolution, setResolution] = useState('Open');
+    const [resolution, setResolution] = useState('all');
     const [lowOnly, setLowOnly] = useState(false);
+    const [reviewingId, setReviewingId] = useState<string | null>(null);
 
     const { data: summaryData } = useQuery({
         queryKey: ['csat-summary'],
@@ -303,6 +307,20 @@ export default function Csat() {
         }
     };
 
+    const markReviewed = async (id: string) => {
+        setReviewingId(id);
+        try {
+            await fetchJson(`/csat/ratings/${id}/review`, { method: 'POST' });
+            toast.success('Feedback marked reviewed.');
+        } catch (cause) {
+            toast.error(cause instanceof Error ? cause.message : 'Could not mark feedback reviewed.');
+        } finally {
+            setReviewingId(null);
+            void queryClient.invalidateQueries({ queryKey: ['csat-ratings'] });
+            void queryClient.invalidateQueries({ queryKey: ['csat-summary'] });
+        }
+    };
+
     if (!mounted) return null;
 
     return (
@@ -349,7 +367,10 @@ export default function Csat() {
 
             <div className={styles.card}>
                 <div className={styles.cardHeaderFlex}>
-                    <Tabs value={resolution} onValueChange={setResolution}>
+                    <Tabs value={resolution} onValueChange={(value: string) => {
+                        setResolution(value);
+                        if (value === 'New' || value === 'Reviewed') setLowOnly(false);
+                    }}>
                         <TabsList>
                             {RESOLUTION_TABS.map((t) => (
                                 <TabsTrigger key={t.value} value={t.value}>{t.label}</TabsTrigger>
@@ -361,7 +382,10 @@ export default function Csat() {
                             <input
                                 type="checkbox"
                                 checked={lowOnly}
-                                onChange={(e) => setLowOnly(e.target.checked)}
+                                onChange={(e) => {
+                                    setLowOnly(e.target.checked);
+                                    if (e.target.checked && (resolution === 'New' || resolution === 'Reviewed')) setResolution('Open');
+                                }}
                             />
                             <span>Low CSAT only (1–3★)</span>
                         </label>
@@ -414,11 +438,14 @@ export default function Csat() {
                                             <td className={styles.commentCell}>{r.comment ?? <span className={styles.mutedText}>No comment</span>}</td>
                                             <td className={styles.mutedText}>{formatDateTime(r.submitted_at)}</td>
                                             <td>
-                                                <Badge variant={r.resolution_status === 'Resolved' ? 'success' : 'warning'}>
+                                                <Badge variant={r.resolution_status === 'Resolved' || r.resolution_status === 'Reviewed' ? 'success' : r.resolution_status === 'New' ? 'info' : 'warning'}>
                                                     {r.resolution_status}
                                                 </Badge>
                                                 {r.resolution_status === 'Resolved' && r.resolved_at && (
                                                     <div className={styles.mutedText}>{formatDateTime(r.resolved_at)}</div>
+                                                )}
+                                                {r.resolution_status === 'Reviewed' && r.reviewed_at && (
+                                                    <div className={styles.mutedText}>{formatDateTime(r.reviewed_at)}</div>
                                                 )}
                                             </td>
                                             <td className={styles.actionsCell}>
@@ -430,9 +457,16 @@ export default function Csat() {
                                                     >
                                                         {detailId === r.id ? 'Hide' : 'Delivery'}
                                                     </Button>
-                                                    {r.resolution_status === 'Open' && (
+                                                    {r.resolution_status === 'New' && !isLow && (
+                                                        <Button variant="primary" size="sm" disabled={reviewingId !== null}
+                                                            style={{ backgroundColor: '#dcfce7', color: '#166534' }}
+                                                            onClick={() => void markReviewed(r.id)}>
+                                                            {reviewingId === r.id ? 'Saving…' : 'Mark reviewed'}
+                                                        </Button>
+                                                    )}
+                                                    {r.resolution_status === 'Open' && isLow && (
                                                         <Button
-                                                            variant="accent"
+                                                            variant="primary"
                                                             size="sm"
                                                             onClick={() => setResolutionTarget({ kind: 'ratings', id: r.id })}
                                                         >

@@ -152,6 +152,7 @@ export function CustomerRatingsFull({ onBack }: { onBack: () => void }) {
                     </td>
                     <td className="py-4 px-3">
                       <RatingStars value={row.stars} />
+                      <span className="mt-1 inline-block text-xs text-gray-600">{row.resolution_status}</span>
                     </td>
                     <td className="py-4 px-3 text-[13px] text-gray-600">
                       {row.comment ?? <span className="italic text-gray-400">No comment</span>}

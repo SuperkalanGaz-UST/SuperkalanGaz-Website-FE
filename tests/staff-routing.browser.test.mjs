@@ -519,6 +519,9 @@ test('every staff dashboard warns before idle logout and Stay signed in resets t
         assert.equal((await logout).status(), 204);
         await expectPath(page, '/');
         await page.getByRole('heading', { name: 'Sign In', exact: true }).waitFor();
+        await page.clock.resume();
+        await page.getByText('You have been logged out due to inactivity.', { exact: true }).waitFor();
+        assert.equal(await page.getByText('You have been successfully logged out.', { exact: true }).count(), 0);
       } finally {
         await context.close();
       }
@@ -590,6 +593,8 @@ test('signed-out bookmarks require login and logout cannot be undone with Back',
     await page.getByRole('button', { name: 'Log out', exact: true }).click();
     await expectPath(page, '/');
     await page.getByRole('heading', { name: 'Sign In', exact: true }).waitFor();
+    await page.getByText('You have been successfully logged out.', { exact: true }).waitFor();
+    assert.equal(await page.getByText('You have been logged out due to inactivity.', { exact: true }).count(), 0);
     await page.goBack();
     await page.getByRole('heading', { name: 'Sign In', exact: true }).waitFor();
     assert.equal(await page.locator('aside').count(), 0);
@@ -817,6 +822,48 @@ test('Branch Manager edits a customer profile and can see later pages of order h
     await context.close();
     await browser.close();
   }
+});
+
+test('Branch Manager Orders centers the larger pagination controls', { timeout: 15_000 }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  const session = sessionFor('branch-manager');
+  session.user.app_metadata.branch_ids = [branches[0].id];
+  session.user.app_metadata.branches = [branches[0].name];
+  const { context } = await createContext(browser, session);
+  try {
+    const serviceRequests = Array.from({ length: 12 }, (_, index) => ({
+      id: `qa-order-${index + 1}`, sr_code: `SR-QA-${index + 1}`,
+      branch_id: branches[0].id, status: 'Pending', order_source: 'Mobile App',
+      customer_name: 'Test Customer', customer_contact: '+639171234567', delivery_address: 'QA street',
+      cylinder_size: '11kg', quantity: 1, unit_price: 600, total_amount: 600,
+      requested_at: new Date().toISOString(), dispatched_at: null, rider_id: null,
+    }));
+    await context.route(apiOrigin + '/api/service-requests', route => route.fulfill({ json: { serviceRequests } }));
+    const page = await context.newPage();
+    await page.goto(baseUrl + '/branch-manager/service-requests');
+    const pagination = page.getByRole('navigation', { name: 'Pagination' });
+    const next = pagination.getByRole('button', { name: 'Next page' });
+    const previous = pagination.getByRole('button', { name: 'Previous page' });
+    const pageOne = pagination.getByRole('button', { name: '1', exact: true });
+    await pagination.waitFor();
+    assert.equal(await previous.isDisabled(), true);
+    assert.equal(await pageOne.getAttribute('aria-current'), 'page');
+    const numberBounds = await pageOne.boundingBox();
+    assert.ok(numberBounds.width >= 28.7 && numberBounds.height >= 28.7);
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 1000 });
+      const offset = await pagination.evaluate(element => {
+        const center = node => node.getBoundingClientRect().left + node.getBoundingClientRect().width / 2;
+        return Math.abs(center(element) - center(element.parentElement));
+      });
+      assert.ok(offset <= 1, `Pagination should be centered at ${width}px (offset ${offset}px)`);
+    }
+    await next.click();
+    await page.getByText('Showing 11–12 of 12 orders', { exact: true }).waitFor();
+    assert.equal(await next.isDisabled(), true);
+    await previous.click();
+    await page.getByText('Showing 1–10 of 12 orders', { exact: true }).waitFor();
+  } finally { await context.close(); await browser.close(); }
 });
 
 test('long Service Request names fit a narrow layout and remain available in row details', { timeout: 20000 }, async () => {

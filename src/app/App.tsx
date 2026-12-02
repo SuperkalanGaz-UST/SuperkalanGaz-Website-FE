@@ -79,7 +79,7 @@ export default function App({ children }: { children: ReactNode }) {
     onWarning: () => setShowIdleWarning(true),
     onTimeout: () => {
       setShowIdleWarning(false);
-      void handleLogout();
+      void handleLogout('inactivity');
     },
   });
 
@@ -211,7 +211,7 @@ export default function App({ children }: { children: ReactNode }) {
     window.history.replaceState({}, document.title, window.location.pathname);
   };
 
-  const handleLogout = async () => {
+  const handleLogout = async (reason: 'manual' | 'inactivity') => {
     if (loggingOut) return;
 
     setLoggingOut(true);
@@ -221,7 +221,11 @@ export default function App({ children }: { children: ReactNode }) {
       setShowIdleWarning(false);
       setAccount(null);
       router.replace('/');
-      toast.success('You have been successfully logged out.');
+      if (reason === 'inactivity') {
+        toast.info('You have been logged out due to inactivity.');
+      } else {
+        toast.success('You have been successfully logged out.');
+      }
     } catch (logoutError) {
       toast.error(logoutError instanceof Error ? logoutError.message : 'Could not log out. Please try again.');
       // Still signed in, so keep inactivity protection armed.
@@ -280,7 +284,7 @@ export default function App({ children }: { children: ReactNode }) {
             open={showLogoutConfirm}
             loggingOut={loggingOut}
             onOpenChange={setShowLogoutConfirm}
-            onConfirm={handleLogout}
+            onConfirm={() => handleLogout('manual')}
           />
           <IdleLogoutWarningDialog
             open={showIdleWarning}

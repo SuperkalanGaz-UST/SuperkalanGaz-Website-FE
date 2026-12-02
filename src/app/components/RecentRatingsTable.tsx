@@ -30,7 +30,7 @@ export function RecentRatingsTable({ branchId = '', full = false }: { branchId?:
           <td className={reportCell}><span className={styles.rating}><Star size={12} aria-hidden="true" />{r.rating}<span className="text-xs font-normal text-gray-400">/ 5</span></span></td>
           <td className={reportCell}><p className={styles.comment}>{r.comment || '\u2014'}</p></td>
           <td className={reportCell}><span className="whitespace-nowrap">{reportDate(r.date)}</span></td>
-          <td className={reportCell}><span className={styles.badge + ' ' + (r.resolution === 'Resolved' ? styles.badgeGreen : styles.badgeAmber)}>{r.resolution}</span></td>
+          <td className={reportCell}><span className={styles.badge + ' ' + (r.resolution === 'Resolved' || r.resolution === 'Reviewed' ? styles.badgeGreen : styles.badgeAmber)}>{r.resolution}</span></td>
         </tr>)}
       </ReportTable>
       <ReportPager page={page} total={query.data.total} limit={full ? 10 : 6} onChange={setPage} />
