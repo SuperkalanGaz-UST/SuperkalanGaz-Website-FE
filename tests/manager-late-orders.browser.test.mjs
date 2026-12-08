@@ -1,4 +1,4 @@
-// Branch Manager late orders, delivery confirmation and complaint resolve. Synthetic session, all API calls mocked.
+// Branch Manager order filters, delivery confirmation and complaint resolve. Synthetic session, all API calls mocked.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
@@ -28,6 +28,7 @@ const requests = [
   sr('SR-0001', 'On Time Cruz', { requested_at: '2026-11-19T00:00:00Z' }),
   sr('SR-0002', 'At Risk Reyes', { status: 'En Route', order_source: 'Walk-in/Phone', sla_at_risk: true, dispatched_at: '2026-11-19T00:30:00Z', requested_at: '2026-11-19T00:10:00Z' }),
   sr('SR-0003', 'Late Santos', { sla_breached: true, requested_at: '2026-11-19T00:20:00Z' }),
+  sr('SR-0004', 'Cancelled Garcia', { status: 'Cancelled', sla_breached: true }),
 ];
 const incident = {
   id: '99999999-9999-4999-8999-999999999999', branch_id: branch.id, customer_id: null, service_request_id: requests[0].id,
@@ -36,10 +37,10 @@ const incident = {
   customer_name: 'On Time Cruz', rider_name: null, service_request: null,
 };
 
-test('late tab, Log delay on row, Mark Delivered confirm and complaint resolve', { timeout: 120000 }, async () => {
-  const writes = [];
-  const browser = await chromium.launch({ headless: true });
-  try {
+async function openManagerPage(t) {
+    const writes = [];
+    const browser = await chromium.launch({ headless: true });
+    t.after(() => browser.close());
     const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
     await context.addInitScript(({ key, session }) => localStorage.setItem(key, JSON.stringify(session)), { key: `sb-${new URL(authOrigin).hostname.split('.')[0]}-auth-token`, session });
     await context.route('**/*', async route => {
@@ -60,7 +61,42 @@ test('late tab, Log delay on row, Mark Delivered confirm and complaint resolve',
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
+    return { page, writes, errors };
+}
 
+test('Total Orders includes cancellations and Cancelled filters the queue', { timeout: 30000 }, async t => {
+    const { page, errors } = await openManagerPage(t);
+    await page.goto(`${baseUrl}/branch-manager/service-requests`);
+    await page.getByText('Late Santos').waitFor();
+    const summary = page.locator('[aria-label="Service request summary"]');
+    assert.deepEqual(await summary.locator('strong').allInnerTexts(), ['4', '2', '1', '0', '1']);
+    const totalOrders = page.getByRole('button', { name: 'Total Orders', exact: true });
+    const cancelled = page.getByRole('button', { name: 'Cancelled', exact: true });
+    const rows = page.locator('tbody tr').filter({ hasText: /SR-000/ });
+    assert.equal(await rows.count(), 4, 'Total Orders includes cancellations');
+    await cancelled.click();
+    assert.deepEqual(await rows.locator('td:nth-child(3)').allInnerTexts(), ['SR-0004']);
+    const search = page.getByRole('textbox', { name: 'Search service requests' });
+    await search.fill('Santos');
+    assert.equal(await rows.count(), 0, 'search narrows the Cancelled filter');
+    await search.clear();
+    await totalOrders.click();
+    assert.equal(await rows.count(), 4);
+
+    for (const width of [1440, 960, 390]) {
+        await page.setViewportSize({ width, height: 1100 });
+        const bounds = await cancelled.boundingBox();
+        assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width, `Cancelled fits at ${width}px`);
+    }
+    await cancelled.click();
+    assert.deepEqual(await rows.locator('td:nth-child(3)').allInnerTexts(), ['SR-0004']);
+    await page.getByText('At risk / Late (2)').click();
+    assert.deepEqual(await rows.locator('td:nth-child(3)').allInnerTexts(), ['SR-0003', 'SR-0002']);
+    assert.deepEqual(errors, []);
+});
+
+test('late tab, Log delay on row, Mark Delivered confirm and complaint resolve', { timeout: 120000 }, async t => {
+    const { page, writes, errors } = await openManagerPage(t);
     await page.goto(`${baseUrl}/branch-manager/service-requests`);
     await page.getByText('Late Santos').waitFor();
     await page.getByText('At risk / Late (2)').click();
@@ -92,7 +128,4 @@ test('late tab, Log delay on row, Mark Delivered confirm and complaint resolve',
     assert.deepEqual(writes.map(w => [w.path, JSON.parse(w.body)]), [[`/api/csat/incidents/${incident.id}/resolve`, { note: 'Refunded the customer' }]]);
 
     assert.deepEqual(errors, []);
-  } finally {
-    await browser.close();
-  }
 });
