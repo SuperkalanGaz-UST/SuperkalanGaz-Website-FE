@@ -12,6 +12,7 @@ import {
     CircleX,
     ClipboardList,
     Clock3,
+    FileSearch,
     Plus,
     RefreshCw,
     Search,
@@ -1071,6 +1072,7 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
             (activeTab === 'transit' && (r.status === 'Dispatched' || r.status === 'En Route')) ||
             (activeTab === 'completed' && r.status === 'Delivered') ||
             (activeTab === 'cancelled' && r.status === 'Cancelled') ||
+            (activeTab === 'under-review' && r.status === 'Under Review') ||
             (activeTab === 'late' && isLateOrAtRisk(r));
 
         const q = searchQuery.toLowerCase();
@@ -1128,6 +1130,13 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
             helper: 'Closed without delivery',
             icon: CircleX,
             tone: 'neutral',
+        },
+        {
+            label: 'Under Review',
+            value: requests.filter((request) => request.status === 'Under Review').length,
+            helper: 'Incident logged',
+            icon: FileSearch,
+            tone: 'amber',
         },
     ] as const;
 
@@ -1424,6 +1433,7 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
                                 <TabsTrigger value="transit">In Transit</TabsTrigger>
                                 <TabsTrigger value="completed">Completed</TabsTrigger>
                                 <TabsTrigger value="cancelled">Cancelled</TabsTrigger>
+                                <TabsTrigger value="under-review">Under Review</TabsTrigger>
                                 <TabsTrigger value="late">At risk / Late{lateCount > 0 ? ` (${lateCount})` : ''}</TabsTrigger>
                             </TabsList>
                         </Tabs>
