@@ -5,17 +5,17 @@
 .updatedLabel { color: var(--muted-foreground); font-size: 0.75rem; white-space: nowrap; }
 .newRequestButton { box-shadow: 0 6px 14px rgba(0, 116, 188, 0.18); }
 
-.metricsGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 1.5rem; overflow: hidden; background: var(--card); border: 1px solid var(--border); border-radius: 1rem; box-shadow: var(--shadow); }
-.metricItem { display: flex; min-width: 0; align-items: center; gap: 0.8rem; padding: 1rem 1.15rem; border-right: 1px solid #edf1f5; }
-.metricItem:last-child { border-right: none; }
+.metricsGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; margin-bottom: 1.5rem; overflow: hidden; background: #edf1f5; border: 1px solid var(--border); border-radius: 1rem; box-shadow: var(--shadow); }
+.metricItem { display: flex; min-width: 0; align-items: center; gap: 0.8rem; padding: 1rem 1.15rem; background: var(--card); }
 .metricIcon { display: inline-flex; width: 2.35rem; height: 2.35rem; flex: 0 0 auto; align-items: center; justify-content: center; border-radius: 0.75rem; }
 .metricIconBlue { color: #075bb7; background: #edf5ff; }
 .metricIconAmber { color: #bd6a00; background: #fff6e5; }
 .metricIconGreen { color: #14804a; background: #ebf8f0; }
+.metricIconNeutral { color: #526078; background: #eef2f6; }
 .metricCopy { display: flex; min-width: 0; flex-direction: column; }
 .metricLabel { overflow: hidden; color: #344054; font-size: 0.75rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .metricValue { margin-top: 0.1rem; color: #101828; font-size: 1.35rem; font-weight: 650; line-height: 1.2; }
-.metricHelper { margin-top: 0.2rem; overflow: hidden; color: var(--muted-foreground); font-size: 0.7rem; text-overflow: ellipsis; white-space: nowrap; }
+.metricHelper { margin-top: 0.2rem; color: var(--muted-foreground); font-size: 0.7rem; }
 
 .card { background-color: var(--card); border: 1px solid var(--border); border-radius: 1rem; box-shadow: var(--shadow); overflow: hidden; margin-bottom: 1.5rem; }
 .cardHeader { padding: 1.25rem; border-bottom: 1px solid #f3f4f6; }
@@ -31,7 +31,8 @@
 
 .tabsWrapper { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 1rem 1.25rem; border-bottom: 1px solid #f3f4f6; }
 .toolbarTabs { flex: 0 0 auto; max-width: 100%; }
-.toolbarControls { display: flex; align-items: center; justify-content: flex-end; gap: 0.55rem; min-width: 0; flex: 1 1 420px; }
+.statusTabs { max-width: 100%; flex-wrap: wrap; height: auto !important; justify-content: flex-start !important; }
+.toolbarControls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.55rem; min-width: 0; flex: 1 1 540px; }
 .searchField, .dateField { display: flex; height: 2.5rem; align-items: center; gap: 0.35rem; padding: 0 0.7rem; border: 1px solid var(--border); border-radius: 0.5rem; color: var(--muted-foreground); background: var(--card); }
 .searchField { min-width: 230px; flex: 1 1 300px; }
 .dateField { width: 12rem; flex: 0 0 12rem; }
@@ -188,9 +189,7 @@
 
 @media (max-width: 1180px) {
     .metricsGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .metricItem:nth-child(2) { border-right: none; }
-    .metricItem:nth-child(-n + 2) { border-bottom: 1px solid #edf1f5; }
-    .toolbarTabs > div > div { display: flex !important; flex-wrap: wrap; height: auto !important; justify-content: flex-start !important; }
+    .metricItem:first-child { grid-column: 1 / -1; }
     .toolbarControls { flex-basis: 100%; justify-content: stretch; }
     .searchField { flex-basis: auto; }
 }
@@ -200,8 +199,6 @@
     .updatedLabel { order: 2; }
     .newRequestButton { width: 100%; }
     .metricsGrid { grid-template-columns: 1fr; }
-    .metricItem, .metricItem:nth-child(2) { border-right: none; border-bottom: 1px solid #edf1f5; }
-    .metricItem:last-child { border-bottom: none; }
     .tabsWrapper { align-items: stretch; }
     .toolbarTabs { width: 100%; min-width: 0; }
     .searchField { min-width: 0; }

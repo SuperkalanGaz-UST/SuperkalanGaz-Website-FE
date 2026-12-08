@@ -9,6 +9,7 @@ import {
     CheckCircle2,
     ChevronDown,
     ChevronUp,
+    CircleX,
     ClipboardList,
     Clock3,
     Plus,
@@ -1069,6 +1070,7 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
             (activeTab === 'pending' && r.status === 'Pending') ||
             (activeTab === 'transit' && (r.status === 'Dispatched' || r.status === 'En Route')) ||
             (activeTab === 'completed' && r.status === 'Delivered') ||
+            (activeTab === 'cancelled' && r.status === 'Cancelled') ||
             (activeTab === 'late' && isLateOrAtRisk(r));
 
         const q = searchQuery.toLowerCase();
@@ -1093,9 +1095,9 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
 
     const summaryMetrics = [
         {
-            label: 'All requests',
+            label: 'Total Orders',
             value: requests.length,
-            helper: 'Total requests',
+            helper: 'Includes cancellations',
             icon: ClipboardList,
             tone: 'blue',
         },
@@ -1119,6 +1121,13 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
             helper: 'Successfully delivered',
             icon: CheckCircle2,
             tone: 'green',
+        },
+        {
+            label: 'Cancelled',
+            value: requests.filter((request) => request.status === 'Cancelled').length,
+            helper: 'Closed without delivery',
+            icon: CircleX,
+            tone: 'neutral',
         },
     ] as const;
 
@@ -1409,11 +1418,12 @@ export default function Orders({ initialSearch }: OrdersProps = {}) {
                 <div className={styles.tabsWrapper}>
                     <div className={styles.toolbarTabs}>
                         <Tabs value={activeTab} onValueChange={setActiveTab}>
-                            <TabsList>
-                                <TabsTrigger value="all">All Requests</TabsTrigger>
+                            <TabsList className={styles.statusTabs}>
+                                <TabsTrigger value="all">Total Orders</TabsTrigger>
                                 <TabsTrigger value="pending">Pending</TabsTrigger>
                                 <TabsTrigger value="transit">In Transit</TabsTrigger>
                                 <TabsTrigger value="completed">Completed</TabsTrigger>
+                                <TabsTrigger value="cancelled">Cancelled</TabsTrigger>
                                 <TabsTrigger value="late">At risk / Late{lateCount > 0 ? ` (${lateCount})` : ''}</TabsTrigger>
                             </TabsList>
                         </Tabs>
