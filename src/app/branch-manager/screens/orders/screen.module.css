@@ -5,7 +5,7 @@
 .updatedLabel { color: var(--muted-foreground); font-size: 0.75rem; white-space: nowrap; }
 .newRequestButton { box-shadow: 0 6px 14px rgba(0, 116, 188, 0.18); }
 
-.metricsGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; margin-bottom: 1.5rem; overflow: hidden; background: #edf1f5; border: 1px solid var(--border); border-radius: 1rem; box-shadow: var(--shadow); }
+.metricsGrid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; margin-bottom: 1.5rem; overflow: hidden; background: #edf1f5; border: 1px solid var(--border); border-radius: 1rem; box-shadow: var(--shadow); }
 .metricItem { display: flex; min-width: 0; align-items: center; gap: 0.8rem; padding: 1rem 1.15rem; background: var(--card); }
 .metricIcon { display: inline-flex; width: 2.35rem; height: 2.35rem; flex: 0 0 auto; align-items: center; justify-content: center; border-radius: 0.75rem; }
 .metricIconBlue { color: #075bb7; background: #edf5ff; }
@@ -13,7 +13,7 @@
 .metricIconGreen { color: #14804a; background: #ebf8f0; }
 .metricIconNeutral { color: #526078; background: #eef2f6; }
 .metricCopy { display: flex; min-width: 0; flex-direction: column; }
-.metricLabel { overflow: hidden; color: #344054; font-size: 0.75rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.metricLabel { color: #344054; font-size: 0.75rem; font-weight: 600; overflow-wrap: anywhere; }
 .metricValue { margin-top: 0.1rem; color: #101828; font-size: 1.35rem; font-weight: 650; line-height: 1.2; }
 .metricHelper { margin-top: 0.2rem; color: var(--muted-foreground); font-size: 0.7rem; }
 
@@ -187,11 +187,17 @@
 .timelineLabel { font-size: 0.7rem; font-weight: 600; color: #526078; text-transform: uppercase; letter-spacing: 0.02em; }
 .timelineTime, .timelineText { font-size: 0.8125rem; color: #101828; }
 
+@media (max-width: 1280px) {
+    .metricsGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 @media (max-width: 1180px) {
-    .metricsGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .metricItem:first-child { grid-column: 1 / -1; }
     .toolbarControls { flex-basis: 100%; justify-content: stretch; }
     .searchField { flex-basis: auto; }
+}
+
+@media (max-width: 900px) {
+    .metricsGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 680px) {

@@ -29,6 +29,7 @@ const requests = [
   sr('SR-0002', 'At Risk Reyes', { status: 'En Route', order_source: 'Walk-in/Phone', sla_at_risk: true, dispatched_at: '2026-11-19T00:30:00Z', requested_at: '2026-11-19T00:10:00Z' }),
   sr('SR-0003', 'Late Santos', { sla_breached: true, requested_at: '2026-11-19T00:20:00Z' }),
   sr('SR-0004', 'Cancelled Garcia', { status: 'Cancelled', sla_breached: true }),
+  sr('SR-0005', 'Review Ramos', { status: 'Under Review', sla_breached: true }),
 ];
 const incident = {
   id: '99999999-9999-4999-8999-999999999999', branch_id: branch.id, customer_id: null, service_request_id: requests[0].id,
@@ -64,16 +65,20 @@ async function openManagerPage(t) {
     return { page, writes, errors };
 }
 
-test('Total Orders includes cancellations and Cancelled filters the queue', { timeout: 30000 }, async t => {
+test('Order summary and status tabs include Cancelled and Under Review requests', { timeout: 30000 }, async t => {
     const { page, errors } = await openManagerPage(t);
     await page.goto(`${baseUrl}/branch-manager/service-requests`);
     await page.getByText('Late Santos').waitFor();
     const summary = page.locator('[aria-label="Service request summary"]');
-    assert.deepEqual(await summary.locator('strong').allInnerTexts(), ['4', '2', '1', '0', '1']);
+    const [total, ...statusCounts] = (await summary.locator('strong').allInnerTexts()).map(Number);
+    assert.deepEqual(statusCounts, [2, 1, 0, 1, 1]);
+    assert.equal(total, statusCounts.reduce((sum, count) => sum + count, 0));
     const totalOrders = page.getByRole('button', { name: 'Total Orders', exact: true });
     const cancelled = page.getByRole('button', { name: 'Cancelled', exact: true });
+    const underReview = page.getByRole('button', { name: 'Under Review', exact: true });
+    const underReviewLabel = summary.getByText('Under Review', { exact: true });
     const rows = page.locator('tbody tr').filter({ hasText: /SR-000/ });
-    assert.equal(await rows.count(), 4, 'Total Orders includes cancellations');
+    assert.equal(await rows.count(), 5, 'Total Orders includes Cancelled and Under Review requests');
     await cancelled.click();
     assert.deepEqual(await rows.locator('td:nth-child(3)').allInnerTexts(), ['SR-0004']);
     const search = page.getByRole('textbox', { name: 'Search service requests' });
@@ -81,15 +86,23 @@ test('Total Orders includes cancellations and Cancelled filters the queue', { ti
     assert.equal(await rows.count(), 0, 'search narrows the Cancelled filter');
     await search.clear();
     await totalOrders.click();
-    assert.equal(await rows.count(), 4);
+    assert.equal(await rows.count(), 5);
 
-    for (const width of [1440, 960, 390]) {
+    for (const width of [1440, 1361, 1281, 960, 820, 390]) {
         await page.setViewportSize({ width, height: 1100 });
-        const bounds = await cancelled.boundingBox();
-        assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width, `Cancelled fits at ${width}px`);
+        for (const tab of [cancelled, underReview]) {
+            const bounds = await tab.boundingBox();
+            assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width, `Status tab fits at ${width}px`);
+        }
+        assert.ok(await underReviewLabel.evaluate(label => label.scrollWidth <= label.clientWidth), `Under Review label fits at ${width}px`);
     }
-    await cancelled.click();
-    assert.deepEqual(await rows.locator('td:nth-child(3)').allInnerTexts(), ['SR-0004']);
+    await underReview.click();
+    assert.deepEqual(await rows.locator('td:nth-child(3)').allInnerTexts(), ['SR-0005']);
+    await search.fill('Santos');
+    assert.equal(await rows.count(), 0, 'search narrows the Under Review filter');
+    await search.fill('Ramos');
+    assert.deepEqual(await rows.locator('td:nth-child(3)').allInnerTexts(), ['SR-0005']);
+    await search.clear();
     await page.getByText('At risk / Late (2)').click();
     assert.deepEqual(await rows.locator('td:nth-child(3)').allInnerTexts(), ['SR-0003', 'SR-0002']);
     assert.deepEqual(errors, []);
